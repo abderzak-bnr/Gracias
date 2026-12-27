@@ -11,18 +11,21 @@ import {
 
 interface ItemModalProps {
   item: MenuItem | null;
+  initialSize?: 'M' | 'L' | 'XL';
   lang: Language;
   onClose: () => void;
   onAddToOrder: (
     item: MenuItem,
     quantity: number,
     selectedSupplements: SupplementOption[],
-    note: string
+    note: string,
+    selectedSize?: 'M' | 'L' | 'XL'
   ) => void;
 }
 
 interface ItemModalContentProps {
   item: MenuItem;
+  initialSize?: 'M' | 'L' | 'XL';
   lang: Language;
   onClose: () => void;
   onAddToOrder: ItemModalProps['onAddToOrder'];
@@ -30,11 +33,15 @@ interface ItemModalContentProps {
 
 const ItemModalContent: React.FC<ItemModalContentProps> = ({
   item,
+  initialSize,
   lang,
   onClose,
   onAddToOrder,
 }) => {
   const [quantity, setQuantity] = useState(1);
+  const [selectedSize, setSelectedSize] = useState<'M' | 'L' | 'XL' | undefined>(
+    () => initialSize ?? item.sizes?.[0]?.label
+  );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [note, setNote] = useState('');
 
@@ -44,6 +51,9 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
     );
   };
 
+  const basePrice =
+    item.sizes?.find((s) => s.label === selectedSize)?.price ?? item.price;
+
   const selectedSupplements =
     item.supplements?.filter((sup) => selectedIds.includes(sup.id)) ?? [];
 
@@ -51,10 +61,10 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
     (sum, sup) => sum + sup.price,
     0
   );
-  const totalPrice = (item.price + supplementsTotal) * quantity;
+  const totalPrice = (basePrice + supplementsTotal) * quantity;
 
   const handleConfirm = () => {
-    onAddToOrder(item, quantity, selectedSupplements, note.trim());
+    onAddToOrder(item, quantity, selectedSupplements, note.trim(), selectedSize);
     onClose();
   };
 
@@ -102,13 +112,50 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
             {item.name[lang]}
           </h2>
           <span className="shrink-0 rounded-full bg-[#111111] px-3.5 py-1 text-sm font-extrabold text-white">
-            {item.price} {RESTAURANT_INFO.currency[lang]}
+            {basePrice} {RESTAURANT_INFO.currency[lang]}
           </span>
         </div>
 
         <p className="mt-2.5 text-sm leading-relaxed text-[#666663]">
           {item.description[lang]}
         </p>
+
+        {/* M / L / XL Size Selector */}
+        {item.sizes && item.sizes.length > 0 && (
+          <div className="mt-5">
+            <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#111111]">
+              {UI_COPY.sizeTitle[lang]}
+            </h3>
+            <div className="mt-2.5 grid grid-cols-3 gap-2">
+              {item.sizes.map((size) => {
+                const isSelected = size.label === selectedSize;
+                return (
+                  <button
+                    key={size.label}
+                    type="button"
+                    onClick={() => setSelectedSize(size.label)}
+                    className={`flex flex-col items-center justify-center rounded-2xl border py-2.5 transition-colors ${
+                      isSelected
+                        ? 'border-[#111111] bg-[#111111] text-white'
+                        : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]/30'
+                    }`}
+                  >
+                    <span className="font-display text-sm font-extrabold">
+                      {size.label}
+                    </span>
+                    <span
+                      className={`mt-0.5 text-[11px] font-semibold ${
+                        isSelected ? 'text-white/80' : 'text-[#666663]'
+                      }`}
+                    >
+                      {size.price} {RESTAURANT_INFO.currency[lang]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {item.supplements && item.supplements.length > 0 && (
           <div className="mt-6">
@@ -207,6 +254,7 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
 
 export const ItemModal: React.FC<ItemModalProps> = ({
   item,
+  initialSize,
   lang,
   onClose,
   onAddToOrder,
@@ -238,8 +286,9 @@ export const ItemModal: React.FC<ItemModalProps> = ({
           />
 
           <ItemModalContent
-            key={item.id}
+            key={`${item.id}-${initialSize ?? 'default'}`}
             item={item}
+            initialSize={initialSize}
             lang={lang}
             onClose={onClose}
             onAddToOrder={onAddToOrder}

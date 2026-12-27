@@ -11,12 +11,18 @@ export interface SupplementOption {
   price: number;
 }
 
+export interface SizeOption {
+  label: 'M' | 'L' | 'XL';
+  price: number;
+}
+
 export interface MenuItem {
   id: string;
   categoryId: string;
   name: LocalizedText;
   description: LocalizedText;
   price: number;
+  sizes?: SizeOption[];
   /**
    * Replace with local .webp/.png paths in /public/images/
    * e.g. '/images/smash-gracias.webp'
@@ -36,7 +42,7 @@ export interface MenuCategory {
 
 export const RESTAURANT_INFO = {
   name: 'Gracias',
-  currency: { fr: 'DH', ar: 'د.م' } as LocalizedText,
+  currency: { fr: 'DA', ar: 'د.ج' } as LocalizedText,
   tagline: {
     fr: 'Burgers smashés, poutines maison & grillades minute.',
     ar: 'برجر سماش، بوتين منزلية وسندويشات طازجة.',
@@ -110,6 +116,10 @@ export const UI_COPY = {
   supplementsTitle: {
     fr: 'Suppléments',
     ar: 'إضافات اختيارية',
+  },
+  sizeTitle: {
+    fr: 'Taille',
+    ar: 'الحجم',
   },
   noteLabel: {
     fr: 'Note pour la cuisine (ex. sans oignons)',
@@ -204,6 +214,14 @@ export const COMMON_SUPPLEMENTS: Record<string, SupplementOption> = {
 
 export const CATEGORIES: MenuCategory[] = [
   {
+    id: 'tacos',
+    name: { fr: 'Tacos', ar: 'تاكوس' },
+    subtitle: {
+      fr: 'Galette grillée, frites maison & sauce fromagère onctueuse.',
+      ar: 'تورتيلا مشوية، بطاطس منزلية وصلصة الجبن الكريمية.',
+    },
+  },
+  {
     id: 'burgers',
     name: { fr: 'Burgers', ar: 'البرجر' },
     subtitle: {
@@ -261,6 +279,112 @@ export const BEST_SELLER_STRIP_IDS = [
 ] as const;
 
 export const MENU_ITEMS: MenuItem[] = [
+  // TACOS
+  {
+    id: 'tacos-poulet',
+    categoryId: 'tacos',
+    name: { fr: 'Tacos Poulet', ar: 'تاكوس دجاج' },
+    description: {
+      fr: 'Émincé de poulet mariné, frites maison & sauce fromagère crémeuse en galette grillée.',
+      ar: 'شرائح دجاج متبل، بطاطس منزلية وصلصة الجبن الكريمية في خبز تورتيلا مشوي.',
+    },
+    price: 550,
+    sizes: [
+      { label: 'M', price: 550 },
+      { label: 'L', price: 750 },
+      { label: 'XL', price: 950 },
+    ],
+    image: 'https://images.unsplash.com/photo-1565299585323-38d6b0865b47?auto=format&fit=crop&w=800&q=80',
+    supplements: [
+      COMMON_SUPPLEMENTS.extraCheddar,
+      COMMON_SUPPLEMENTS.jalapenos,
+      COMMON_SUPPLEMENTS.truffleMayo,
+    ],
+  },
+  {
+    id: 'tacos-viande',
+    categoryId: 'tacos',
+    name: { fr: 'Tacos Viande', ar: 'تاكوس لحم' },
+    description: {
+      fr: 'Viande hachée assaisonnée à la plancha, frites maison & sauce fromagère fondante.',
+      ar: 'لحم مفروم متبل مشوي، بطاطس منزلية وصلصة الجبن الذائبة.',
+    },
+    price: 600,
+    sizes: [
+      { label: 'M', price: 600 },
+      { label: 'L', price: 800 },
+      { label: 'XL', price: 1000 },
+    ],
+    image: 'https://images.unsplash.com/photo-1626700051175-6818013e1d4f?auto=format&fit=crop&w=800&q=80',
+    supplements: [
+      COMMON_SUPPLEMENTS.extraCheddar,
+      COMMON_SUPPLEMENTS.jalapenos,
+      COMMON_SUPPLEMENTS.truffleMayo,
+    ],
+  },
+  {
+    id: 'tacos-crispy',
+    categoryId: 'tacos',
+    name: { fr: 'Tacos Crispy', ar: 'تاكوس كريسبي' },
+    description: {
+      fr: 'Tenders de poulet croustillants, frites maison & sauce fromagère onctueuse.',
+      ar: 'قطع دجاج تندر مقرمشة، بطاطس منزلية وصلصة الجبن الكريمية.',
+    },
+    price: 600,
+    sizes: [
+      { label: 'M', price: 600 },
+      { label: 'L', price: 800 },
+      { label: 'XL', price: 1050 },
+    ],
+    image: 'https://images.unsplash.com/photo-1619740455993-9e612b1af08a?auto=format&fit=crop&w=800&q=80',
+    supplements: [
+      COMMON_SUPPLEMENTS.extraCheddar,
+      COMMON_SUPPLEMENTS.jalapenos,
+    ],
+  },
+  {
+    id: 'tacos-mixte',
+    categoryId: 'tacos',
+    name: { fr: 'Tacos Mixte', ar: 'تاكوس ميكست' },
+    description: {
+      fr: 'Duo poulet mariné & viande hachée, frites maison & double sauce fromagère.',
+      ar: 'مزيج الدجاج المتبل واللحم المفروم، بطاطس منزلية وصلصة الجبن المضاعفة.',
+    },
+    price: 650,
+    sizes: [
+      { label: 'M', price: 650 },
+      { label: 'L', price: 850 },
+      { label: 'XL', price: 1100 },
+    ],
+    image: 'https://images.unsplash.com/photo-1551504734-5ee1c4a1479b?auto=format&fit=crop&w=800&q=80',
+    supplements: [
+      COMMON_SUPPLEMENTS.extraCheddar,
+      COMMON_SUPPLEMENTS.jalapenos,
+      COMMON_SUPPLEMENTS.truffleMayo,
+    ],
+  },
+  {
+    id: 'tacos-merguez',
+    categoryId: 'tacos',
+    name: { fr: 'Tacos Merguez', ar: 'تاكوس مرقاز' },
+    description: {
+      fr: 'Merguez grillées, frites maison, sauce algérienne & sauce fromagère crémeuse.',
+      ar: 'مرقاز مشوي، بطاطس منزلية، صلصة جزائرية وصلصة الجبن الكريمية.',
+    },
+    price: 600,
+    sizes: [
+      { label: 'M', price: 600 },
+      { label: 'L', price: 800 },
+      { label: 'XL', price: 1000 },
+    ],
+    image: 'https://images.unsplash.com/photo-1599974579688-8dbdd335c77f?auto=format&fit=crop&w=800&q=80',
+    isSpicy: true,
+    supplements: [
+      COMMON_SUPPLEMENTS.extraCheddar,
+      COMMON_SUPPLEMENTS.jalapenos,
+    ],
+  },
+
   // BURGERS
   {
     id: 'le-big-burger',

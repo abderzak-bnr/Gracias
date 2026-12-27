@@ -173,6 +173,11 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                         >
                           <span className="font-semibold text-[#111111]">
                             {line.quantity}× {line.item.name[lang]}
+                            {line.selectedSize && (
+                              <span className="ms-1.5 inline-flex items-center rounded-full bg-[#111111] px-2 py-0.5 text-[10px] font-bold text-white">
+                                {line.selectedSize}
+                              </span>
+                            )}
                           </span>
                           <span className="font-bold text-[#111111]">
                             {line.unitTotal * line.quantity}{' '}
@@ -194,6 +199,11 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                             <h3 className="font-display text-sm font-bold text-[#111111]">
                               {line.item.name[lang]}
                             </h3>
+                            {line.selectedSize && (
+                              <span className="inline-flex shrink-0 items-center rounded-full border border-[#EBEBE8] bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                                {line.selectedSize}
+                              </span>
+                            )}
                           </div>
 
                           {line.selectedSupplements.length > 0 && (

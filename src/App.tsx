@@ -23,7 +23,10 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState(CATEGORIES[0].id);
-  const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
+  const [modalSelection, setModalSelection] = useState<{
+    item: MenuItem;
+    initialSize?: 'M' | 'L' | 'XL';
+  } | null>(null);
   const [orderItems, setOrderItems] = useState<OrderLineItem[]>([]);
   const [isOrderOpen, setIsOrderOpen] = useState(false);
   const [isTourOpen, setIsTourOpen] = useState(false);
@@ -109,18 +112,22 @@ export function App() {
       item: MenuItem,
       quantity: number,
       selectedSupplements: SupplementOption[],
-      note: string
+      note: string,
+      selectedSize?: 'M' | 'L' | 'XL'
     ) => {
+      const resolvedSize = selectedSize ?? item.sizes?.[0]?.label;
+      const basePrice =
+        item.sizes?.find((s) => s.label === resolvedSize)?.price ?? item.price;
       const supplementsSum = selectedSupplements.reduce(
         (sum, s) => sum + s.price,
         0
       );
-      const unitTotal = item.price + supplementsSum;
+      const unitTotal = basePrice + supplementsSum;
       const supKey = selectedSupplements
         .map((s) => s.id)
         .sort()
         .join(',');
-      const lineId = `${item.id}::${supKey}::${note}`;
+      const lineId = `${item.id}::${resolvedSize ?? ''}::${supKey}::${note}`;
 
       setOrderItems((prev) => {
         const existing = prev.find((line) => line.lineId === lineId);
@@ -133,7 +140,15 @@ export function App() {
         }
         return [
           ...prev,
-          { lineId, item, quantity, selectedSupplements, note, unitTotal },
+          {
+            lineId,
+            item,
+            quantity,
+            selectedSize: resolvedSize,
+            selectedSupplements,
+            note,
+            unitTotal,
+          },
         ];
       });
     },
@@ -141,30 +156,42 @@ export function App() {
   );
 
   const handleQuickAdd = useCallback(
-    (item: MenuItem) => {
-      handleAddToOrder(item, 1, [], '');
+    (item: MenuItem, selectedSize?: 'M' | 'L' | 'XL') => {
+      handleAddToOrder(item, 1, [], '', selectedSize);
     },
     [handleAddToOrder]
   );
 
-  const handleQuickRemove = useCallback((item: MenuItem) => {
-    setOrderItems((prev) => {
-      const plainLineId = `${item.id}::::`;
-      const targetIndex = prev.findIndex((line) => line.lineId === plainLineId);
-      const fallbackIndex =
-        targetIndex !== -1
-          ? targetIndex
-          : prev.findLastIndex((line) => line.item.id === item.id);
+  const handleQuickRemove = useCallback(
+    (item: MenuItem, selectedSize?: 'M' | 'L' | 'XL') => {
+      const resolvedSize = selectedSize ?? item.sizes?.[0]?.label;
+      setOrderItems((prev) => {
+        const plainLineId = `${item.id}::${resolvedSize ?? ''}::::`;
+        const targetIndex = prev.findIndex(
+          (line) => line.lineId === plainLineId
+        );
+        const fallbackIndex =
+          targetIndex !== -1
+            ? targetIndex
+            : prev.findLastIndex(
+                (line) =>
+                  line.item.id === item.id &&
+                  line.selectedSize === resolvedSize
+              );
 
-      if (fallbackIndex === -1) return prev;
+        if (fallbackIndex === -1) return prev;
 
-      return prev
-        .map((line, idx) =>
-          idx === fallbackIndex ? { ...line, quantity: line.quantity - 1 } : line
-        )
-        .filter((line) => line.quantity > 0);
-    });
-  }, []);
+        return prev
+          .map((line, idx) =>
+            idx === fallbackIndex
+              ? { ...line, quantity: line.quantity - 1 }
+              : line
+          )
+          .filter((line) => line.quantity > 0);
+      });
+    },
+    []
+  );
 
   const handleUpdateQuantity = useCallback((lineId: string, delta: number) => {
     setOrderItems((prev) =>
@@ -216,8 +243,8 @@ export function App() {
       {!searchQuery.trim() && (
         <BestSellersStrip
           lang={lang}
-          onSelect={setSelectedItem}
-          onQuickAdd={handleQuickAdd}
+          orderItems={orderItems}
+          onSelect={(item) => setModalSelection({ item })}
         />
       )}
 
@@ -261,24 +288,20 @@ export function App() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
-                  {category.items.map((item) => {
-                    const itemQuantity = orderItems
-                      .filter((line) => line.item.id === item.id)
-                      .reduce((sum, line) => sum + line.quantity, 0);
-
-                    return (
-                      <MenuCard
-                        key={item.id}
-                        item={item}
-                        lang={lang}
-                        quantity={itemQuantity}
-                        onSelect={setSelectedItem}
-                        onQuickAdd={handleQuickAdd}
-                        onQuickRemove={handleQuickRemove}
-                      />
-                    );
-                  })}
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                  {category.items.map((item) => (
+                    <MenuCard
+                      key={item.id}
+                      item={item}
+                      lang={lang}
+                      orderItems={orderItems}
+                      onSelect={(selected, initialSize) =>
+                        setModalSelection({ item: selected, initialSize })
+                      }
+                      onQuickAdd={handleQuickAdd}
+                      onQuickRemove={handleQuickRemove}
+                    />
+                  ))}
                 </div>
               </section>
             ))}
@@ -296,9 +319,10 @@ export function App() {
 
       {/* Modals & Drawers */}
       <ItemModal
-        item={selectedItem}
+        item={modalSelection?.item ?? null}
+        initialSize={modalSelection?.initialSize}
         lang={lang}
-        onClose={() => setSelectedItem(null)}
+        onClose={() => setModalSelection(null)}
         onAddToOrder={handleAddToOrder}
       />
 
