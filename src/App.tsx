@@ -1,0 +1,324 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CATEGORIES,
+  MENU_ITEMS,
+  RESTAURANT_INFO,
+  UI_COPY,
+  type Language,
+  type MenuItem,
+  type SupplementOption,
+} from './data/menuData';
+import type { OrderLineItem } from './types/order';
+import { Header } from './components/Header';
+import { HeroTour } from './components/HeroTour';
+import { CategoryNav } from './components/CategoryNav';
+import { BestSellersStrip } from './components/BestSellersStrip';
+import { MenuCard } from './components/MenuCard';
+import { ItemModal } from './components/ItemModal';
+import { OrderDrawer } from './components/OrderDrawer';
+import { TourVideoModal } from './components/TourVideoModal';
+
+export function App() {
+  const [lang, setLang] = useState<Language>('fr');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [activeCategoryId, setActiveCategoryId] = useState(CATEGORIES[0].id);
+  const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
+  const [orderItems, setOrderItems] = useState<OrderLineItem[]>([]);
+  const [isOrderOpen, setIsOrderOpen] = useState(false);
+  const [isTourOpen, setIsTourOpen] = useState(false);
+
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const isScrollingByClick = useRef(false);
+
+  // Sync HTML dir & lang attributes for seamless FR (LTR) <-> AR (RTL)
+  useEffect(() => {
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  // Filter items by search query across both FR and AR fields
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return MENU_ITEMS;
+    return MENU_ITEMS.filter(
+      (item) =>
+        item.name.fr.toLowerCase().includes(q) ||
+        item.name.ar.toLowerCase().includes(q) ||
+        item.description.fr.toLowerCase().includes(q) ||
+        item.description.ar.toLowerCase().includes(q)
+    );
+  }, [searchQuery]);
+
+  // Group filtered items by category
+  const visibleCategories = useMemo(() => {
+    return CATEGORIES.map((category) => ({
+      ...category,
+      items: filteredItems.filter((item) => item.categoryId === category.id),
+    })).filter((cat) => cat.items.length > 0);
+  }, [filteredItems]);
+
+  // Scroll-Spy via IntersectionObserver
+  useEffect(() => {
+    if (visibleCategories.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (isScrollingByClick.current) return;
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+
+        if (visible.length > 0) {
+          const id = visible[0].target.getAttribute('data-category-id');
+          if (id) setActiveCategoryId(id);
+        }
+      },
+      {
+        rootMargin: '-140px 0px -55% 0px',
+        threshold: 0.05,
+      }
+    );
+
+    visibleCategories.forEach((cat) => {
+      const el = sectionRefs.current[cat.id];
+      if (el) observer.observe(el);
+    });
+
+    return () => observer.disconnect();
+  }, [visibleCategories]);
+
+  const handleSelectCategory = useCallback((categoryId: string) => {
+    setActiveCategoryId(categoryId);
+    const el = sectionRefs.current[categoryId];
+    if (!el) return;
+
+    isScrollingByClick.current = true;
+    const headerOffset = 132;
+    const top =
+      el.getBoundingClientRect().top + window.scrollY - headerOffset;
+
+    window.scrollTo({ top, behavior: 'smooth' });
+    setTimeout(() => {
+      isScrollingByClick.current = false;
+    }, 650);
+  }, []);
+
+  const handleAddToOrder = useCallback(
+    (
+      item: MenuItem,
+      quantity: number,
+      selectedSupplements: SupplementOption[],
+      note: string
+    ) => {
+      const supplementsSum = selectedSupplements.reduce(
+        (sum, s) => sum + s.price,
+        0
+      );
+      const unitTotal = item.price + supplementsSum;
+      const supKey = selectedSupplements
+        .map((s) => s.id)
+        .sort()
+        .join(',');
+      const lineId = `${item.id}::${supKey}::${note}`;
+
+      setOrderItems((prev) => {
+        const existing = prev.find((line) => line.lineId === lineId);
+        if (existing) {
+          return prev.map((line) =>
+            line.lineId === lineId
+              ? { ...line, quantity: line.quantity + quantity }
+              : line
+          );
+        }
+        return [
+          ...prev,
+          { lineId, item, quantity, selectedSupplements, note, unitTotal },
+        ];
+      });
+    },
+    []
+  );
+
+  const handleQuickAdd = useCallback(
+    (item: MenuItem) => {
+      handleAddToOrder(item, 1, [], '');
+    },
+    [handleAddToOrder]
+  );
+
+  const handleQuickRemove = useCallback((item: MenuItem) => {
+    setOrderItems((prev) => {
+      const plainLineId = `${item.id}::::`;
+      const targetIndex = prev.findIndex((line) => line.lineId === plainLineId);
+      const fallbackIndex =
+        targetIndex !== -1
+          ? targetIndex
+          : prev.findLastIndex((line) => line.item.id === item.id);
+
+      if (fallbackIndex === -1) return prev;
+
+      return prev
+        .map((line, idx) =>
+          idx === fallbackIndex ? { ...line, quantity: line.quantity - 1 } : line
+        )
+        .filter((line) => line.quantity > 0);
+    });
+  }, []);
+
+  const handleUpdateQuantity = useCallback((lineId: string, delta: number) => {
+    setOrderItems((prev) =>
+      prev
+        .map((line) =>
+          line.lineId === lineId
+            ? { ...line, quantity: line.quantity + delta }
+            : line
+        )
+        .filter((line) => line.quantity > 0)
+    );
+  }, []);
+
+  const handleClearOrder = useCallback(() => {
+    setOrderItems([]);
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-[#F7F7F5] text-[#111111] pb-28">
+      <Header
+        lang={lang}
+        onToggleLang={setLang}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        isSearchOpen={isSearchOpen}
+        onToggleSearch={() => {
+          setIsSearchOpen((prev) => {
+            if (prev) setSearchQuery('');
+            return !prev;
+          });
+        }}
+      />
+
+      <HeroTour lang={lang} onOpenTour={() => setIsTourOpen(true)} />
+
+      {visibleCategories.length > 0 && (
+        <CategoryNav
+          categories={visibleCategories}
+          activeCategoryId={
+            visibleCategories.some((c) => c.id === activeCategoryId)
+              ? activeCategoryId
+              : visibleCategories[0].id
+          }
+          lang={lang}
+          onSelectCategory={handleSelectCategory}
+        />
+      )}
+
+      {!searchQuery.trim() && (
+        <BestSellersStrip
+          lang={lang}
+          onSelect={setSelectedItem}
+          onQuickAdd={handleQuickAdd}
+        />
+      )}
+
+      {/* Menu Sections */}
+      <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
+        {visibleCategories.length === 0 ? (
+          <div className="rounded-3xl border border-[#EBEBE8] bg-white px-6 py-14 text-center">
+            <p className="text-sm font-medium text-[#666663]">
+              {UI_COPY.noResults[lang]}
+            </p>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="mt-4 rounded-full bg-[#111111] px-5 py-2 text-xs font-bold text-white"
+            >
+              {UI_COPY.resetSearch[lang]}
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-10">
+            {visibleCategories.map((category) => (
+              <section
+                key={category.id}
+                data-category-id={category.id}
+                ref={(el) => {
+                  sectionRefs.current[category.id] = el;
+                }}
+                className="scroll-mt-36"
+              >
+                <div className="mb-4 flex items-baseline justify-between gap-4 border-b border-[#EBEBE8] pb-2.5">
+                  <div>
+                    <h2 className="font-display text-xl font-extrabold tracking-tight text-[#111111] sm:text-2xl">
+                      {category.name[lang]}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#666663] sm:text-sm">
+                      {category.subtitle[lang]}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-[#EBEBE8] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#666663]">
+                    {category.items.length}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+                  {category.items.map((item) => {
+                    const itemQuantity = orderItems
+                      .filter((line) => line.item.id === item.id)
+                      .reduce((sum, line) => sum + line.quantity, 0);
+
+                    return (
+                      <MenuCard
+                        key={item.id}
+                        item={item}
+                        lang={lang}
+                        quantity={itemQuantity}
+                        onSelect={setSelectedItem}
+                        onQuickAdd={handleQuickAdd}
+                        onQuickRemove={handleQuickRemove}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </main>
+
+      {/* Minimalist Footer */}
+      <footer className="mx-auto mt-14 max-w-6xl border-t border-[#EBEBE8] px-4 py-6 text-center text-xs text-[#666663] sm:px-6">
+        <p className="font-display font-bold text-[#111111]">
+          {RESTAURANT_INFO.name}
+        </p>
+        <p className="mt-1">{RESTAURANT_INFO.address[lang]}</p>
+      </footer>
+
+      {/* Modals & Drawers */}
+      <ItemModal
+        item={selectedItem}
+        lang={lang}
+        onClose={() => setSelectedItem(null)}
+        onAddToOrder={handleAddToOrder}
+      />
+
+      <OrderDrawer
+        items={orderItems}
+        lang={lang}
+        isOpen={isOrderOpen}
+        onOpen={() => setIsOrderOpen(true)}
+        onClose={() => setIsOrderOpen(false)}
+        onUpdateQuantity={handleUpdateQuantity}
+        onClear={handleClearOrder}
+      />
+
+      <TourVideoModal
+        isOpen={isTourOpen}
+        lang={lang}
+        onClose={() => setIsTourOpen(false)}
+      />
+    </div>
+  );
+}
+
+export default App;

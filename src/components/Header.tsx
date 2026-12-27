@@ -1,0 +1,158 @@
+import React, { useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Search, X } from 'lucide-react';
+import { RESTAURANT_INFO, UI_COPY, type Language } from '../data/menuData';
+
+interface HeaderProps {
+  lang: Language;
+  onToggleLang: (lang: Language) => void;
+  searchQuery: string;
+  onSearchChange: (value: string) => void;
+  isSearchOpen: boolean;
+  onToggleSearch: () => void;
+}
+
+export const Header: React.FC<HeaderProps> = ({
+  lang,
+  onToggleLang,
+  searchQuery,
+  onSearchChange,
+  isSearchOpen,
+  onToggleSearch,
+}) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isSearchOpen) {
+      const timer = setTimeout(() => inputRef.current?.focus(), 120);
+      return () => clearTimeout(timer);
+    }
+  }, [isSearchOpen]);
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-[#EBEBE8] bg-[#F7F7F5]/90 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+        {/* Left: Circular Red Gracias Logo + Open Now dot */}
+        <a
+          href="#top"
+          className="flex items-center gap-3 focus:outline-none"
+          aria-label="Gracias Home"
+        >
+          <svg
+            viewBox="0 0 64 64"
+            className="h-10 w-10 shrink-0 shadow-sm rounded-full"
+            role="img"
+            aria-label="Gracias Logo"
+          >
+            <circle cx="32" cy="32" r="32" fill="#D92323" />
+            <text
+              x="32"
+              y="36.5"
+              textAnchor="middle"
+              fill="#FFFFFF"
+              fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
+              fontWeight="800"
+              fontSize="13.5"
+              letterSpacing="-0.4"
+            >
+              Gracias
+            </text>
+          </svg>
+
+          <div className="flex flex-col">
+            <span className="font-display text-base font-extrabold tracking-tight text-[#111111] leading-none">
+              {RESTAURANT_INFO.name}
+            </span>
+            <span className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#666663]">
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
+              {RESTAURANT_INFO.statusOpen[lang]}
+            </span>
+          </div>
+        </a>
+
+        {/* Right: Search Toggle + Language Switcher */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleSearch}
+            aria-label={isSearchOpen ? 'Close search' : 'Open search'}
+            className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
+              isSearchOpen
+                ? 'border-[#111111] bg-[#111111] text-white'
+                : 'border-[#EBEBE8] bg-white text-[#111111] hover:border-[#111111]/30'
+            }`}
+          >
+            {isSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+          </button>
+
+          {/* Language Toggle FR | AR */}
+          <div
+            className="flex items-center rounded-full border border-[#EBEBE8] bg-white p-0.5 shadow-[0_1px_4px_rgba(17,17,17,0.03)]"
+            role="group"
+            aria-label="Language switcher"
+          >
+            <button
+              type="button"
+              onClick={() => onToggleLang('fr')}
+              className={`rounded-full px-2.5 py-1 text-xs font-bold transition-colors ${
+                lang === 'fr'
+                  ? 'bg-[#111111] text-white'
+                  : 'text-[#666663] hover:text-[#111111]'
+              }`}
+            >
+              FR
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleLang('ar')}
+              className={`rounded-full px-2.5 py-1 text-xs font-bold transition-colors ${
+                lang === 'ar'
+                  ? 'bg-[#111111] text-white'
+                  : 'text-[#666663] hover:text-[#111111]'
+              }`}
+            >
+              AR
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Expandable Inline Search Bar */}
+      <AnimatePresence initial={false}>
+        {isSearchOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="overflow-hidden border-t border-[#EBEBE8] bg-white/95"
+          >
+            <div className="mx-auto max-w-6xl px-4 py-2.5 sm:px-6">
+              <div className="relative flex items-center">
+                <Search className="pointer-events-none absolute start-3.5 h-4 w-4 text-[#666663]" />
+                <input
+                  ref={inputRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                  placeholder={UI_COPY.searchPlaceholder[lang]}
+                  className="w-full rounded-full border border-[#EBEBE8] bg-[#F7F7F5] py-2 ps-10 pe-9 text-sm text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => onSearchChange('')}
+                    aria-label="Clear search"
+                    className="absolute end-3 rounded-full p-0.5 text-[#666663] hover:text-[#111111]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </header>
+  );
+};
