@@ -26,10 +26,11 @@ export const MenuCard: React.FC<MenuCardProps> = ({
   onQuickAdd,
   onQuickRemove,
 }) => {
-  const [imgError, setImgError] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [selectedSize, setSelectedSize] = useState<'M' | 'L' | 'XL' | undefined>(
     () => item.sizes?.[0]?.label
   );
+  const showImage = Boolean(item.image) && failedUrl !== item.image;
 
   const activeSizeObj = item.sizes?.find((s) => s.label === selectedSize);
   const displayPrice = activeSizeObj ? activeSizeObj.price : item.price;
@@ -59,12 +60,13 @@ export const MenuCard: React.FC<MenuCardProps> = ({
       {/* Top: Image Container (~60%) */}
       <div>
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F7F7F5] shadow-[0_6px_16px_rgba(17,17,17,0.08)]">
-          {!imgError ? (
+          {showImage ? (
             <img
+              key={item.image}
               src={item.image}
               alt={item.name[lang]}
               loading="lazy"
-              onError={() => setImgError(true)}
+              onError={() => setFailedUrl(item.image)}
               className="h-full w-full object-cover drop-shadow-[0_4px_10px_rgba(17,17,17,0.08)] transition-transform duration-200 group-hover:-translate-y-1 active:scale-105"
             />
           ) : (

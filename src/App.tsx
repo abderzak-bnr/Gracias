@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CATEGORIES,
-  MENU_ITEMS,
   RESTAURANT_INFO,
   UI_COPY,
   type Language,
   type MenuItem,
   type SupplementOption,
 } from './data/menuData';
+import { useMenuData } from './hooks/useMenuData';
+import { submitCustomerOrder } from './services/orderService';
 import type {
   FulfillmentMode,
   OrderLineItem,
@@ -24,7 +24,6 @@ import { OrderReceiptModal } from './components/OrderReceiptModal';
 import { TourVideoModal } from './components/TourVideoModal';
 
 const ORDER_HISTORY_STORAGE_KEY = 'gracias_order_history';
-const ORDER_COUNTER_STORAGE_KEY = 'gracias_order_counter';
 
 function loadOrderHistory(): OrderRecord[] {
   if (typeof window === 'undefined') return [];
@@ -38,24 +37,20 @@ function loadOrderHistory(): OrderRecord[] {
   }
 }
 
-function generateNextOrderId(): string {
-  try {
-    const current = Number(
-      window.localStorage.getItem(ORDER_COUNTER_STORAGE_KEY) ?? '0'
-    );
-    const next = Number.isFinite(current) && current >= 0 ? current + 1 : 1;
-    window.localStorage.setItem(ORDER_COUNTER_STORAGE_KEY, String(next));
-    return `#GR-${String(next).padStart(3, '0')}`;
-  } catch {
-    return `#GR-${String(Math.floor(100 + Math.random() * 900))}`;
-  }
-}
-
 export function App() {
+  const {
+    categories,
+    items: menuItems,
+    bestSellerIds,
+    deliveryFee,
+    isAcceptingOrders,
+  } = useMenuData();
   const [lang, setLang] = useState<Language>('fr');
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [activeCategoryId, setActiveCategoryId] = useState(CATEGORIES[0].id);
+  const [activeCategoryId, setActiveCategoryId] = useState(
+    () => categories[0]?.id ?? 'tacos'
+  );
   const [modalSelection, setModalSelection] = useState<{
     item: MenuItem;
     initialSize?: 'M' | 'L' | 'XL';
@@ -65,6 +60,8 @@ export function App() {
     useState<OrderRecord[]>(loadOrderHistory);
   const [isOrderOpen, setIsOrderOpen] = useState(false);
   const [orderTab, setOrderTab] = useState<OrderDrawerTab>('current');
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [orderSubmitError, setOrderSubmitError] = useState<string | null>(null);
   const [receiptModal, setReceiptModal] = useState<{
     order: OrderRecord;
     replayAnimation: boolean;
@@ -83,23 +80,25 @@ export function App() {
   // Filter items by search query across both FR and AR fields
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return MENU_ITEMS;
-    return MENU_ITEMS.filter(
+    if (!q) return menuItems;
+    return menuItems.filter(
       (item) =>
         item.name.fr.toLowerCase().includes(q) ||
         item.name.ar.toLowerCase().includes(q) ||
         item.description.fr.toLowerCase().includes(q) ||
         item.description.ar.toLowerCase().includes(q)
     );
-  }, [searchQuery]);
+  }, [searchQuery, menuItems]);
 
   // Group filtered items by category
   const visibleCategories = useMemo(() => {
-    return CATEGORIES.map((category) => ({
-      ...category,
-      items: filteredItems.filter((item) => item.categoryId === category.id),
-    })).filter((cat) => cat.items.length > 0);
-  }, [filteredItems]);
+    return categories
+      .map((category) => ({
+        ...category,
+        items: filteredItems.filter((item) => item.categoryId === category.id),
+      }))
+      .filter((cat) => cat.items.length > 0);
+  }, [categories, filteredItems]);
 
   // Scroll-Spy via IntersectionObserver
   useEffect(() => {
@@ -250,58 +249,86 @@ export function App() {
   }, []);
 
   const handleCheckout = useCallback(
-    (payload: {
+    async (payload: {
       fulfillment: FulfillmentMode;
       tableNumber?: string;
       phone?: string;
       address?: string;
       deliveryFee: number;
     }) => {
-      if (orderItems.length === 0) return;
+      if (orderItems.length === 0 || isSubmittingOrder) return;
+
+      setIsSubmittingOrder(true);
+      setOrderSubmitError(null);
 
       const subtotal = orderItems.reduce(
         (sum, line) => sum + line.unitTotal * line.quantity,
         0
       );
-      const now = new Date();
-      const timestamp = now.toLocaleString(lang === 'ar' ? 'ar-DZ' : 'fr-FR', {
-        day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      const total = subtotal + payload.deliveryFee;
 
-      const newOrder: OrderRecord = {
-        id: generateNextOrderId(),
-        timestamp,
-        items: orderItems,
-        subtotal,
-        deliveryFee: payload.deliveryFee,
-        total: subtotal + payload.deliveryFee,
-        fulfillment: payload.fulfillment,
-        tableNumber: payload.tableNumber || undefined,
-        phone: payload.phone || undefined,
-        address: payload.address || undefined,
-      };
+      try {
+        const result = await submitCustomerOrder({
+          fulfillment: payload.fulfillment,
+          tableNumber: payload.tableNumber,
+          phone: payload.phone,
+          address: payload.address,
+          items: orderItems,
+          subtotal,
+          deliveryFee: payload.deliveryFee,
+          total,
+        });
 
-      setOrderHistory((prev) => {
-        const nextHistory = [newOrder, ...prev];
-        try {
-          window.localStorage.setItem(
-            ORDER_HISTORY_STORAGE_KEY,
-            JSON.stringify(nextHistory)
-          );
-        } catch {
-          // Ignore storage quota errors
-        }
-        return nextHistory;
-      });
+        const formattedTime = new Date(result.createdAt).toLocaleString(
+          lang === 'ar' ? 'ar-DZ' : 'fr-FR',
+          {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          }
+        );
 
-      setOrderItems([]);
-      setIsOrderOpen(false);
-      setReceiptModal({ order: newOrder, replayAnimation: true });
+        const newOrder: OrderRecord = {
+          id: result.orderNumber,
+          timestamp: formattedTime,
+          items: orderItems,
+          subtotal,
+          deliveryFee: payload.deliveryFee,
+          total,
+          fulfillment: payload.fulfillment,
+          tableNumber: payload.tableNumber || undefined,
+          phone: payload.phone || undefined,
+          address: payload.address || undefined,
+        };
+
+        setOrderHistory((prev) => {
+          const nextHistory = [newOrder, ...prev];
+          try {
+            window.localStorage.setItem(
+              ORDER_HISTORY_STORAGE_KEY,
+              JSON.stringify(nextHistory)
+            );
+          } catch {
+            // Ignore storage quota errors
+          }
+          return nextHistory;
+        });
+
+        setOrderItems([]);
+        setIsOrderOpen(false);
+        setReceiptModal({ order: newOrder, replayAnimation: true });
+      } catch {
+        setOrderSubmitError(
+          lang === 'ar'
+            ? 'تعذر إرسال الطلب. تحقق من الاتصال وحاول مجدداً.'
+            : 'Impossible d’envoyer la commande. Vérifiez votre connexion.'
+        );
+      } finally {
+        setIsSubmittingOrder(false);
+      }
     },
-    [orderItems, lang]
+    [orderItems, isSubmittingOrder, lang]
   );
 
   const handleViewReceipt = useCallback((order: OrderRecord) => {
@@ -340,6 +367,7 @@ export function App() {
       {visibleCategories.length > 0 && (
         <CategoryNav
           categories={visibleCategories}
+          items={menuItems}
           activeCategoryId={
             visibleCategories.some((c) => c.id === activeCategoryId)
               ? activeCategoryId
@@ -353,6 +381,8 @@ export function App() {
       {!searchQuery.trim() && (
         <BestSellersStrip
           lang={lang}
+          items={menuItems}
+          bestSellerIds={bestSellerIds}
           orderItems={orderItems}
           onSelect={(item) => setModalSelection({ item })}
           onQuickAdd={(item) => handleQuickAdd(item)}
@@ -431,7 +461,12 @@ export function App() {
 
       {/* Modals & Drawers */}
       <ItemModal
-        item={modalSelection?.item ?? null}
+        item={
+          modalSelection
+            ? (menuItems.find((i) => i.id === modalSelection.item.id) ??
+              modalSelection.item)
+            : null
+        }
         initialSize={modalSelection?.initialSize}
         lang={lang}
         onClose={() => setModalSelection(null)}
@@ -444,12 +479,20 @@ export function App() {
         lang={lang}
         isOpen={isOrderOpen}
         activeTab={orderTab}
+        deliveryFee={deliveryFee}
+        isAcceptingOrders={isAcceptingOrders}
+        isSubmitting={isSubmittingOrder}
+        submitError={orderSubmitError}
         onTabChange={setOrderTab}
         onOpen={() => {
+          setOrderSubmitError(null);
           setOrderTab('current');
           setIsOrderOpen(true);
         }}
-        onClose={() => setIsOrderOpen(false)}
+        onClose={() => {
+          setOrderSubmitError(null);
+          setIsOrderOpen(false);
+        }}
         onUpdateQuantity={handleUpdateQuantity}
         onClear={handleClearOrder}
         onCheckout={handleCheckout}

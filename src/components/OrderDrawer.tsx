@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useAnimationControls } from 'framer-motion';
 import {
   Bike,
+  Loader2,
   Minus,
   Plus,
   ReceiptText,
@@ -33,6 +34,10 @@ interface OrderDrawerProps {
   lang: Language;
   isOpen: boolean;
   activeTab: OrderDrawerTab;
+  deliveryFee?: number;
+  isAcceptingOrders?: boolean;
+  isSubmitting?: boolean;
+  submitError?: string | null;
   onTabChange: (tab: OrderDrawerTab) => void;
   onOpen: () => void;
   onClose: () => void;
@@ -44,7 +49,7 @@ interface OrderDrawerProps {
     phone?: string;
     address?: string;
     deliveryFee: number;
-  }) => void;
+  }) => void | Promise<void>;
   onViewReceipt: (order: OrderRecord) => void;
   onReorder: (order: OrderRecord) => void;
 }
@@ -76,6 +81,11 @@ const DRAWER_COPY = {
   },
   deliveryFeeLabel: { fr: 'Frais de livraison', ar: 'رسوم التوصيل' },
   confirmCta: { fr: 'Confirmer la commande', ar: 'تأكيد الطلب' },
+  submittingCta: { fr: 'Envoi en cours...', ar: 'جاري إرسال الطلب...' },
+  pausedOrders: {
+    fr: 'Les commandes en ligne sont momentanément suspendues.',
+    ar: 'الطلبات عبر الإنترنت متوقفة مؤقتاً حالياً.',
+  },
   emptyHistoryTitle: {
     fr: 'Aucune commande enregistrée',
     ar: 'لا توجد طلبات سابقة',
@@ -116,6 +126,10 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
   lang,
   isOpen,
   activeTab,
+  deliveryFee = DELIVERY_FEE,
+  isAcceptingOrders = true,
+  isSubmitting = false,
+  submitError = null,
   onTabChange,
   onOpen,
   onClose,
@@ -139,8 +153,28 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
     (sum, line) => sum + line.unitTotal * line.quantity,
     0
   );
-  const activeDeliveryFee = fulfillment === 'delivery' ? DELIVERY_FEE : 0;
+  const activeDeliveryFee = fulfillment === 'delivery' ? deliveryFee : 0;
   const grandTotal = subtotal + activeDeliveryFee;
+
+  const prevCountRef = useRef(totalCount);
+  const barControls = useAnimationControls();
+  const badgeControls = useAnimationControls();
+
+  useEffect(() => {
+    const prevCount = prevCountRef.current;
+    prevCountRef.current = totalCount;
+
+    if (prevCount > 0 && totalCount > 0 && totalCount !== prevCount && !isOpen) {
+      barControls.start({
+        scale: [1, 1.015, 1],
+        transition: { type: 'tween', duration: 0.18, ease: 'easeOut' },
+      });
+      badgeControls.start({
+        scale: [1, 1.15, 1],
+        transition: { type: 'tween', duration: 0.18, ease: 'easeOut' },
+      });
+    }
+  }, [totalCount, isOpen, barControls, badgeControls]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -191,25 +225,26 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
       <AnimatePresence>
         {totalCount > 0 && !isOpen && (
           <motion.div
-            initial={{ y: 80, opacity: 0 }}
+            initial={{ y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 80, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-            className="fixed inset-x-4 bottom-5 z-40 mx-auto max-w-md"
+            exit={{ y: 20, opacity: 0 }}
+            transition={{ type: 'tween', duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-x-4 bottom-5 z-40 mx-auto max-w-md will-change-transform"
           >
             <motion.button
-              key={totalCount}
               type="button"
               onClick={onOpen}
-              initial={{ scale: 1.04 }}
-              animate={{ scale: 1 }}
-              transition={{ type: 'spring', stiffness: 520, damping: 24 }}
-              className="flex w-full items-center justify-between rounded-full bg-[#111111] px-4 py-3 text-white shadow-[0_12px_30px_rgba(17,17,17,0.28)] transition-transform hover:scale-[1.01] active:scale-[0.98]"
+              animate={barControls}
+              whileTap={{ scale: 0.98 }}
+              className="flex w-full items-center justify-between rounded-full bg-[#111111] px-4 py-3 text-white shadow-[0_12px_30px_rgba(17,17,17,0.28)] will-change-transform"
             >
               <div className="flex items-center gap-3">
-                <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-[#D92323] px-2 text-xs font-extrabold text-white">
+                <motion.span
+                  animate={badgeControls}
+                  className="flex h-7 min-w-7 items-center justify-center rounded-full bg-[#D92323] px-2 text-xs font-extrabold text-white will-change-transform"
+                >
                   {totalCount}
-                </span>
+                </motion.span>
                 <span className="font-display text-sm font-bold">
                   {UI_COPY.viewOrder[lang]}
                 </span>
@@ -542,13 +577,31 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                         </div>
                       )}
 
+                      {(!isAcceptingOrders || submitError) && (
+                        <p className="mb-2.5 text-center text-xs font-medium text-[#D92323]">
+                          {!isAcceptingOrders
+                            ? DRAWER_COPY.pausedOrders[lang]
+                            : submitError}
+                        </p>
+                      )}
+
                       <button
                         type="button"
+                        disabled={isSubmitting || !isAcceptingOrders}
                         onClick={handleConfirmSubmit}
-                        className="w-full rounded-full bg-[#111111] py-3.5 text-sm font-bold text-white transition-transform hover:bg-[#111111]/90 active:scale-[0.98]"
+                        className="flex w-full items-center justify-center gap-2 rounded-full bg-[#111111] py-3.5 text-sm font-bold text-white transition-transform hover:bg-[#111111]/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
                       >
-                        {DRAWER_COPY.confirmCta[lang]} — {grandTotal}{' '}
-                        {RESTAURANT_INFO.currency[lang]}
+                        {isSubmitting ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>{DRAWER_COPY.submittingCta[lang]}</span>
+                          </>
+                        ) : (
+                          <span>
+                            {DRAWER_COPY.confirmCta[lang]} — {grandTotal}{' '}
+                            {RESTAURANT_INFO.currency[lang]}
+                          </span>
+                        )}
                       </button>
                     </div>
                   )}

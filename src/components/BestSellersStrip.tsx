@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Minus, Plus } from 'lucide-react';
 import {
   BEST_SELLER_STRIP_IDS,
-  MENU_ITEMS,
   RESTAURANT_INFO,
   UI_COPY,
   type Language,
@@ -13,6 +12,8 @@ import type { OrderLineItem } from '../types/order';
 
 interface BestSellersStripProps {
   lang: Language;
+  items: MenuItem[];
+  bestSellerIds: string[];
   orderItems: OrderLineItem[];
   onSelect: (item: MenuItem) => void;
   onQuickAdd: (item: MenuItem) => void;
@@ -21,16 +22,21 @@ interface BestSellersStripProps {
 
 export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
   lang,
+  items,
+  bestSellerIds,
   orderItems,
   onSelect,
   onQuickAdd,
   onQuickRemove,
 }) => {
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [failedUrls, setFailedUrls] = useState<Record<string, string>>({});
 
-  const curatedItems = BEST_SELLER_STRIP_IDS.map((id) =>
-    MENU_ITEMS.find((item) => item.id === id)
-  ).filter((item): item is MenuItem => Boolean(item));
+  const idsToUse =
+    bestSellerIds.length > 0 ? bestSellerIds : [...BEST_SELLER_STRIP_IDS];
+
+  const curatedItems = idsToUse
+    .map((id) => items.find((item) => item.id === id))
+    .filter((item): item is MenuItem => Boolean(item));
 
   if (curatedItems.length === 0) return null;
 
@@ -66,13 +72,17 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
             >
               <div>
                 <div className="relative h-24 w-full overflow-hidden rounded-xl bg-[#F7F7F5] shadow-[0_4px_12px_rgba(17,17,17,0.06)]">
-                  {!failedImages[item.id] ? (
+                  {item.image && failedUrls[item.id] !== item.image ? (
                     <img
+                      key={item.image}
                       src={item.image}
                       alt={item.name[lang]}
                       loading="lazy"
                       onError={() =>
-                        setFailedImages((prev) => ({ ...prev, [item.id]: true }))
+                        setFailedUrls((prev) => ({
+                          ...prev,
+                          [item.id]: item.image,
+                        }))
                       }
                       className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                     />

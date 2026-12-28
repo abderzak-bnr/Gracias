@@ -1,9 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { MENU_ITEMS, type Language, type MenuCategory } from '../data/menuData';
+import type { Language, MenuCategory, MenuItem } from '../data/menuData';
 
 interface CategoryNavProps {
   categories: MenuCategory[];
+  items: MenuItem[];
   activeCategoryId: string;
   lang: Language;
   onSelectCategory: (categoryId: string) => void;
@@ -11,6 +12,7 @@ interface CategoryNavProps {
 
 export const CategoryNav: React.FC<CategoryNavProps> = ({
   categories,
+  items,
   activeCategoryId,
   lang,
   onSelectCategory,
@@ -40,8 +42,8 @@ export const CategoryNav: React.FC<CategoryNavProps> = ({
       >
         {categories.map((category) => {
           const isActive = category.id === activeCategoryId;
-          const thumbSrc = MENU_ITEMS.find(
-            (item) => item.categoryId === category.id
+          const thumbSrc = items.find(
+            (item) => item.categoryId === category.id && Boolean(item.image)
           )?.image;
 
           return (

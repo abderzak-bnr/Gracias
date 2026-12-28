@@ -44,6 +44,8 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [note, setNote] = useState('');
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showImage = Boolean(item.image) && failedUrl !== item.image;
 
   const toggleSupplement = (id: string) => {
     setSelectedIds((prev) =>
@@ -78,11 +80,21 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
     >
       {/* Image Header */}
       <div className="relative h-56 w-full shrink-0 bg-[#F7F7F5] sm:h-64">
-        <img
-          src={item.image}
-          alt={item.name[lang]}
-          className="h-full w-full object-cover"
-        />
+        {showImage ? (
+          <img
+            key={item.image}
+            src={item.image}
+            alt={item.name[lang]}
+            onError={() => setFailedUrl(item.image)}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-[#F7F7F5]">
+            <span className="font-display text-sm font-bold text-[#111111]">
+              Gracias
+            </span>
+          </div>
+        )}
         <button
           type="button"
           onClick={onClose}
