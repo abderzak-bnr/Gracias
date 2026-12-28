@@ -33,6 +33,7 @@ export interface AdminMenuItem {
   best_seller_order: number | null;
   is_chef_choice: boolean;
   is_supplement: boolean;
+  is_side?: boolean;
   sort_order: number;
 }
 

@@ -47,6 +47,19 @@ const MENU_COPY = {
   bestSeller: { fr: 'Best Seller', ar: 'الأكثر طلباً' },
   chefChoice: { fr: 'Chef', ar: 'الشيف' },
   supplement: { fr: 'Supplément', ar: 'إضافة' },
+  itemRoleLabel: { fr: 'Type d’article', ar: 'نوع الصنف' },
+  roleMain: { fr: 'Plat principal', ar: 'وجبة رئيسية' },
+  roleExtra: { fr: 'Extra dedans', ar: 'إضافة داخل الساندويتش' },
+  roleSide: {
+    fr: 'Accompagnement (Suppléments)',
+    ar: 'مرافق خارجي (بطاطا، ناجتس...)',
+  },
+  badgeExtra: { fr: 'Extra dedans', ar: 'داخلي' },
+  badgeSide: { fr: 'Accompagnement', ar: 'خارجي' },
+  sideCategoryHint: {
+    fr: 'Catégorie recommandée : Suppléments',
+    ar: 'القسم المقترح: الإضافات',
+  },
   emptyList: {
     fr: 'Aucun plat dans cette catégorie.',
     ar: 'لا توجد وجبات في هذا القسم.',
@@ -124,7 +137,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   const [formAvailable, setFormAvailable] = useState(true);
   const [formBestSeller, setFormBestSeller] = useState(false);
   const [formChefChoice, setFormChefChoice] = useState(false);
-  const [formSupplement, setFormSupplement] = useState(false);
+  const [formRole, setFormRole] = useState<'main' | 'extra' | 'side'>('main');
   const [formSortOrder, setFormSortOrder] = useState('1');
   const [itemModalError, setItemModalError] = useState<string | null>(null);
   const [isSavingItem, setIsSavingItem] = useState(false);
@@ -363,7 +376,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
     setFormAvailable(true);
     setFormBestSeller(false);
     setFormChefChoice(false);
-    setFormSupplement(false);
+    setFormRole('main');
     setFormSortOrder(String(items.length + 1));
     setItemModalError(null);
     setIsItemModalOpen(true);
@@ -392,7 +405,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
     setFormAvailable(item.is_available);
     setFormBestSeller(item.is_best_seller);
     setFormChefChoice(item.is_chef_choice);
-    setFormSupplement(item.is_supplement);
+    setFormRole(
+      item.is_side ? 'side' : item.is_supplement ? 'extra' : 'main'
+    );
     setFormSortOrder(String(item.sort_order ?? 0));
     setItemModalError(null);
     setIsItemModalOpen(true);
@@ -470,7 +485,8 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
         ? (editingItem?.best_seller_order ?? bestSellersSorted.length + 1)
         : 0,
       is_chef_choice: formChefChoice,
-      is_supplement: formSupplement,
+      is_supplement: formRole === 'extra',
+      is_side: formRole === 'side',
       sort_order: Math.max(0, Math.round(Number(formSortOrder) || 0)),
     };
 
@@ -790,9 +806,14 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
                           {MENU_COPY.chefChoice[lang]}
                         </span>
                       )}
-                      {item.is_supplement && (
+                      {item.is_supplement && !item.is_side && (
                         <span className="rounded-full bg-[#F7F7F5] px-2 py-0.5 text-[10px] font-bold text-[#555555]">
-                          {MENU_COPY.supplement[lang]}
+                          {MENU_COPY.badgeExtra[lang]}
+                        </span>
+                      )}
+                      {item.is_side && (
+                        <span className="rounded-full border border-[#111111]/15 bg-[#F7F7F5] px-2 py-0.5 text-[10px] font-bold text-[#111111]">
+                          {MENU_COPY.badgeSide[lang]}
                         </span>
                       )}
                     </div>
@@ -1133,8 +1154,50 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
                 )}
               </div>
 
+              {/* Item Role Segmented Selector */}
+              <div className="space-y-1.5 pt-1">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111]">
+                  {MENU_COPY.itemRoleLabel[lang]}
+                </label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {(
+                    [
+                      { id: 'main', label: MENU_COPY.roleMain[lang] },
+                      { id: 'extra', label: MENU_COPY.roleExtra[lang] },
+                      { id: 'side', label: MENU_COPY.roleSide[lang] },
+                    ] as const
+                  ).map((roleOption) => (
+                    <button
+                      key={roleOption.id}
+                      type="button"
+                      onClick={() => {
+                        setFormRole(roleOption.id);
+                        if (roleOption.id === 'side' && !editingItem) {
+                          const supCat = categories.find(
+                            (c) => c.slug === 'supplements'
+                          );
+                          if (supCat) setFormCategoryId(supCat.id);
+                        }
+                      }}
+                      className={`rounded-xl border px-3 py-2 text-start text-xs font-bold transition-colors ${
+                        formRole === roleOption.id
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111]'
+                      }`}
+                    >
+                      {roleOption.label}
+                    </button>
+                  ))}
+                </div>
+                {formRole === 'side' && (
+                  <p className="text-[11px] font-medium text-[#666663]">
+                    {MENU_COPY.sideCategoryHint[lang]}
+                  </p>
+                )}
+              </div>
+
               {/* Toggles & Sort Order */}
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
                 {[
                   {
                     label: MENU_COPY.available[lang],
@@ -1150,11 +1213,6 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
                     label: MENU_COPY.chefChoice[lang],
                     value: formChefChoice,
                     setter: setFormChefChoice,
-                  },
-                  {
-                    label: MENU_COPY.supplement[lang],
-                    value: formSupplement,
-                    setter: setFormSupplement,
                   },
                 ].map((t) => (
                   <button

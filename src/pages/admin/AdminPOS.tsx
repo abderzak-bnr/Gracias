@@ -168,14 +168,17 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
   }, []);
 
   const visibleCategories = useMemo(
-    () => categories.filter((c) => c.slug !== 'supplements'),
-    [categories]
+    () =>
+      categories.filter((c) =>
+        items.some((i) => !i.is_supplement && i.category_id === c.id)
+      ),
+    [categories, items]
   );
 
   const availableSupplements = useMemo<AdminOrderSupplement[]>(
     () =>
       items
-        .filter((i) => i.is_supplement && i.is_available)
+        .filter((i) => i.is_supplement && !i.is_side && i.is_available)
         .map((i) => ({
           id: i.id,
           name_fr: i.name_fr,

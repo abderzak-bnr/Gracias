@@ -32,6 +32,7 @@ export interface MenuItem {
    */
   image: string;
   isAvailable?: boolean;
+  isSide?: boolean;
   isChefChoice?: boolean;
   chefNote?: LocalizedText;
   isSpicy?: boolean;
@@ -101,8 +102,12 @@ export const UI_COPY = {
     ar: 'نفد اليوم',
   },
   supplementsTitle: {
-    fr: 'Un petit extra ?',
-    ar: 'أضف لمسة إضافية؟',
+    fr: 'Un extra dedans ?',
+    ar: 'إضافة داخل الوجبة؟',
+  },
+  sidesTitle: {
+    fr: 'Un accompagnement ?',
+    ar: 'مرافق خارجي؟',
   },
   sizeTitle: {
     fr: 'Taille',

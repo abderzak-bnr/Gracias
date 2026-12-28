@@ -41,6 +41,8 @@ export function App() {
     categories,
     items: menuItems,
     bestSellerIds,
+    insideExtras,
+    sideItems,
     deliveryFee,
     isAcceptingOrders,
     isLoading: isMenuLoading,
@@ -158,44 +160,61 @@ export function App() {
       quantity: number,
       selectedSupplements: SupplementOption[],
       note: string,
-      selectedSize?: 'M' | 'L' | 'XL'
+      selectedSize?: 'M' | 'L' | 'XL',
+      selectedSides?: MenuItem[]
     ) => {
-      const resolvedSize = selectedSize ?? item.sizes?.[0]?.label;
-      const basePrice =
-        item.sizes?.find((s) => s.label === resolvedSize)?.price ?? item.price;
-      const supplementsSum = selectedSupplements.reduce(
-        (sum, s) => sum + s.price,
-        0
-      );
-      const unitTotal = basePrice + supplementsSum;
-      const supKey = selectedSupplements
-        .map((s) => s.id)
-        .sort()
-        .join(',');
-      const lineId = `${item.id}::${resolvedSize ?? ''}::${supKey}::${note}`;
+      const addSingleLine = (
+        targetItem: MenuItem,
+        qty: number,
+        sups: SupplementOption[],
+        lineNote: string,
+        size?: 'M' | 'L' | 'XL'
+      ) => {
+        const resolvedSize = size ?? targetItem.sizes?.[0]?.label;
+        const basePrice =
+          targetItem.sizes?.find((s) => s.label === resolvedSize)?.price ??
+          targetItem.price;
+        const supplementsSum = sups.reduce((sum, s) => sum + s.price, 0);
+        const unitTotal = basePrice + supplementsSum;
+        const supKey = sups
+          .map((s) => s.id)
+          .sort()
+          .join(',');
+        const lineId = `${targetItem.id}::${resolvedSize ?? ''}::${supKey}::${lineNote}`;
 
-      setOrderItems((prev) => {
-        const existing = prev.find((line) => line.lineId === lineId);
-        if (existing) {
-          return prev.map((line) =>
-            line.lineId === lineId
-              ? { ...line, quantity: line.quantity + quantity }
-              : line
-          );
+        setOrderItems((prev) => {
+          const existing = prev.find((line) => line.lineId === lineId);
+          if (existing) {
+            return prev.map((line) =>
+              line.lineId === lineId
+                ? { ...line, quantity: line.quantity + qty }
+                : line
+            );
+          }
+          return [
+            ...prev,
+            {
+              lineId,
+              item: targetItem,
+              quantity: qty,
+              selectedSize: resolvedSize,
+              selectedSupplements: sups,
+              note: lineNote,
+              unitTotal,
+            },
+          ];
+        });
+      };
+
+      // 1. Add main dish with its inside extras ONLY
+      addSingleLine(item, quantity, selectedSupplements, note, selectedSize);
+
+      // 2. Add each selected side item as its OWN separate cart line
+      if (selectedSides && selectedSides.length > 0) {
+        for (const side of selectedSides) {
+          addSingleLine(side, 1, [], '', side.sizes?.[0]?.label);
         }
-        return [
-          ...prev,
-          {
-            lineId,
-            item,
-            quantity,
-            selectedSize: resolvedSize,
-            selectedSupplements,
-            note,
-            unitTotal,
-          },
-        ];
-      });
+      }
     },
     []
   );
@@ -553,6 +572,8 @@ export function App() {
             : null
         }
         initialSize={modalSelection?.initialSize}
+        insideExtras={insideExtras}
+        sideItems={sideItems}
         lang={lang}
         onClose={() => setModalSelection(null)}
         onAddToOrder={handleAddToOrder}

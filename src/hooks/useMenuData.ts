@@ -22,7 +22,8 @@ interface UseMenuDataResult {
   categories: MenuCategory[];
   items: MenuItem[];
   bestSellerIds: string[];
-  supplements: SupplementOption[];
+  insideExtras: SupplementOption[];
+  sideItems: MenuItem[];
   deliveryFee: number;
   isAcceptingOrders: boolean;
   isLoading: boolean;
@@ -68,6 +69,7 @@ function mapMenuItemRow(
     // Map image_url directly untouched; null/empty stays '' (never falls back to local menuData)
     image: typeof row.image_url === 'string' ? row.image_url.trim() : '',
     isAvailable: Boolean(row.is_available),
+    isSide: Boolean(row.is_side),
     isChefChoice: Boolean(row.is_chef_choice),
     chefNote:
       row.chef_note_fr || row.chef_note_ar
@@ -229,7 +231,8 @@ export function useMenuData(): UseMenuDataResult {
         categories: CATEGORIES,
         items: MENU_ITEMS,
         bestSellerIds: [...BEST_SELLER_STRIP_IDS],
-        supplements: Object.values(COMMON_SUPPLEMENTS),
+        insideExtras: Object.values(COMMON_SUPPLEMENTS),
+        sideItems: [],
         deliveryFee: 0,
         isAcceptingOrders: true,
         isLoading: false,
@@ -244,7 +247,8 @@ export function useMenuData(): UseMenuDataResult {
         categories: [],
         items: [],
         bestSellerIds: [],
-        supplements: [],
+        insideExtras: [],
+        sideItems: [],
         deliveryFee: 0,
         isAcceptingOrders: true,
         isLoading: true,
@@ -255,10 +259,10 @@ export function useMenuData(): UseMenuDataResult {
     }
 
     const supplementsById = new Map<string, SupplementOption>();
-    const liveSupplements: SupplementOption[] = [];
+    const insideExtras: SupplementOption[] = [];
 
     for (const row of itemRows) {
-      if (row.is_supplement) {
+      if (row.is_supplement && !row.is_side) {
         const sup: SupplementOption = {
           id: row.id,
           name: { fr: row.name_fr, ar: row.name_ar },
@@ -268,11 +272,11 @@ export function useMenuData(): UseMenuDataResult {
           isAvailable: Boolean(row.is_available),
         };
         supplementsById.set(row.id, sup);
-        liveSupplements.push(sup);
+        insideExtras.push(sup);
       }
     }
 
-    liveSupplements.sort(
+    insideExtras.sort(
       (a, b) =>
         Number(b.isAvailable !== false) - Number(a.isAvailable !== false) ||
         (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
@@ -283,17 +287,27 @@ export function useMenuData(): UseMenuDataResult {
       categorySlugById.set(cat.id, cat.slug);
     }
 
-    const liveCategories = categoryRows
-      .filter((row) => row.slug !== 'supplements')
-      .map(mapCategoryRow);
+    // Keep all categories; App filters out any category with 0 non-internal items
+    const liveCategories = categoryRows.map(mapCategoryRow);
     const liveItems = itemRows
       .filter((row) => !row.is_supplement)
       .map((row) =>
-        mapMenuItemRow(row, categorySlugById, supplementsById, liveSupplements)
+        mapMenuItemRow(row, categorySlugById, supplementsById, insideExtras)
       )
       .sort(
         (a, b) =>
           Number(b.isAvailable !== false) - Number(a.isAvailable !== false)
+      );
+
+    const sideItems = itemRows
+      .filter((row) => !row.is_supplement && Boolean(row.is_side))
+      .map((row) =>
+        mapMenuItemRow(row, categorySlugById, supplementsById, insideExtras)
+      )
+      .sort(
+        (a, b) =>
+          Number(b.isAvailable !== false) - Number(a.isAvailable !== false) ||
+          0
       );
 
     const liveBestSellerIds = itemRows
@@ -310,7 +324,8 @@ export function useMenuData(): UseMenuDataResult {
       categories: liveCategories,
       items: liveItems,
       bestSellerIds: liveBestSellerIds,
-      supplements: liveSupplements,
+      insideExtras,
+      sideItems,
       deliveryFee: storeSettings ? Number(storeSettings.delivery_fee) : 0,
       isAcceptingOrders: storeSettings ? storeSettings.is_accepting_orders : true,
       isLoading,

@@ -12,6 +12,8 @@ import {
 interface ItemModalProps {
   item: MenuItem | null;
   initialSize?: 'M' | 'L' | 'XL';
+  insideExtras?: SupplementOption[];
+  sideItems?: MenuItem[];
   lang: Language;
   onClose: () => void;
   onAddToOrder: (
@@ -19,13 +21,16 @@ interface ItemModalProps {
     quantity: number,
     selectedSupplements: SupplementOption[],
     note: string,
-    selectedSize?: 'M' | 'L' | 'XL'
+    selectedSize?: 'M' | 'L' | 'XL',
+    selectedSides?: MenuItem[]
   ) => void;
 }
 
 interface ItemModalContentProps {
   item: MenuItem;
   initialSize?: 'M' | 'L' | 'XL';
+  insideExtras?: SupplementOption[];
+  sideItems?: MenuItem[];
   lang: Language;
   onClose: () => void;
   onAddToOrder: ItemModalProps['onAddToOrder'];
@@ -34,6 +39,8 @@ interface ItemModalContentProps {
 const ItemModalContent: React.FC<ItemModalContentProps> = ({
   item,
   initialSize,
+  insideExtras,
+  sideItems,
   lang,
   onClose,
   onAddToOrder,
@@ -42,28 +49,45 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
   const [selectedSize, setSelectedSize] = useState<'M' | 'L' | 'XL' | undefined>(
     () => initialSize ?? item.sizes?.[0]?.label
   );
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
+  const [selectedSideIds, setSelectedSideIds] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [isNoteOpen, setIsNoteOpen] = useState(false);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const [failedSupUrls, setFailedSupUrls] = useState<Record<string, string>>(
-    {}
-  );
+  const [failedUpsellUrls, setFailedUpsellUrls] = useState<
+    Record<string, string>
+  >({});
 
   const showImage = Boolean(item.image) && failedUrl !== item.image;
   const trimmedDesc = item.description?.[lang]?.trim() ?? '';
+  const isSideDish = Boolean(item.isSide);
 
-  const sortedSupplements = useMemo(() => {
-    if (!item.supplements || item.supplements.length === 0) return [];
-    return [...item.supplements].sort(
+  const sortedInsideExtras = useMemo(() => {
+    if (isSideDish) return [];
+    const sourceList =
+      insideExtras !== undefined ? insideExtras : (item.supplements ?? []);
+    return [...sourceList].sort(
       (a, b) =>
         Number(b.isAvailable !== false) - Number(a.isAvailable !== false) ||
         (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
     );
-  }, [item.supplements]);
+  }, [isSideDish, insideExtras, item.supplements]);
 
-  const toggleSupplement = (id: string) => {
-    setSelectedIds((prev) =>
+  const sortedSides = useMemo(() => {
+    if (isSideDish || !sideItems || sideItems.length === 0) return [];
+    return [...sideItems].sort(
+      (a, b) => Number(b.isAvailable !== false) - Number(a.isAvailable !== false)
+    );
+  }, [isSideDish, sideItems]);
+
+  const toggleExtra = (id: string) => {
+    setSelectedExtraIds((prev) =>
+      prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSide = (id: string) => {
+    setSelectedSideIds((prev) =>
       prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]
     );
   };
@@ -71,18 +95,32 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
   const basePrice =
     item.sizes?.find((s) => s.label === selectedSize)?.price ?? item.price;
 
-  const selectedSupplements = sortedSupplements.filter(
-    (sup) => sup.isAvailable !== false && selectedIds.includes(sup.id)
+  const selectedSupplements = sortedInsideExtras.filter(
+    (sup) => sup.isAvailable !== false && selectedExtraIds.includes(sup.id)
+  );
+  const selectedSides = sortedSides.filter(
+    (side) => side.isAvailable !== false && selectedSideIds.includes(side.id)
   );
 
   const supplementsTotal = selectedSupplements.reduce(
     (sum, sup) => sum + sup.price,
     0
   );
-  const totalPrice = (basePrice + supplementsTotal) * quantity;
+  const sidesTotal = selectedSides.reduce(
+    (sum, side) => sum + (side.sizes?.[0]?.price ?? side.price),
+    0
+  );
+  const totalPrice = (basePrice + supplementsTotal) * quantity + sidesTotal;
 
   const handleConfirm = () => {
-    onAddToOrder(item, quantity, selectedSupplements, note.trim(), selectedSize);
+    onAddToOrder(
+      item,
+      quantity,
+      selectedSupplements,
+      note.trim(),
+      selectedSize,
+      selectedSides
+    );
     onClose();
   };
 
@@ -187,18 +225,20 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
           </div>
         )}
 
-        {/* 3-Column Visual Add-Ons Grid */}
-        {sortedSupplements.length > 0 && (
+        {/* Section 1: Inside Extras (3-Column Visual Grid) */}
+        {sortedInsideExtras.length > 0 && (
           <div className="mt-4">
             <h3 className="font-display text-xs font-bold tracking-tight text-[#111111] sm:text-sm">
               {UI_COPY.supplementsTitle[lang]}
             </h3>
             <div className="mt-2.5 grid grid-cols-3 gap-2.5">
-              {sortedSupplements.map((sup) => {
+              {sortedInsideExtras.map((sup) => {
                 const isSupSoldOut = sup.isAvailable === false;
-                const isChecked = !isSupSoldOut && selectedIds.includes(sup.id);
+                const isChecked =
+                  !isSupSoldOut && selectedExtraIds.includes(sup.id);
+                const imgKey = `extra-${sup.id}`;
                 const hasSupImage =
-                  Boolean(sup.image) && failedSupUrls[sup.id] !== sup.image;
+                  Boolean(sup.image) && failedUpsellUrls[imgKey] !== sup.image;
 
                 return (
                   <button
@@ -206,7 +246,7 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                     type="button"
                     disabled={isSupSoldOut}
                     onClick={() => {
-                      if (!isSupSoldOut) toggleSupplement(sup.id);
+                      if (!isSupSoldOut) toggleExtra(sup.id);
                     }}
                     className={`relative flex flex-col rounded-xl border bg-white p-1.5 text-center transition-all ${
                       isSupSoldOut
@@ -216,7 +256,6 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                           : 'border-[#EBEBE8] hover:border-[#111111]/30 active:scale-[0.97]'
                     }`}
                   >
-                    {/* Top Square Thumbnail */}
                     <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#F7F7F5]">
                       {hasSupImage ? (
                         <img
@@ -225,9 +264,9 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                           alt={sup.name[lang]}
                           loading="lazy"
                           onError={() =>
-                            setFailedSupUrls((prev) => ({
+                            setFailedUpsellUrls((prev) => ({
                               ...prev,
-                              [sup.id]: sup.image ?? '',
+                              [imgKey]: sup.image ?? '',
                             }))
                           }
                           className="h-full w-full object-cover object-center"
@@ -251,12 +290,91 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                       )}
                     </div>
 
-                    {/* Concise Name & Price */}
                     <span className="mt-1.5 line-clamp-1 text-[12px] font-semibold text-[#111111]">
                       {sup.name[lang]}
                     </span>
                     <span className="mt-0.5 text-[11px] font-medium tabular-nums text-[#555555]">
                       <span dir="ltr">+{sup.price}</span>{' '}
+                      {RESTAURANT_INFO.currency[lang]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Section 2: Outside Sides / Accompagnements (3-Column Visual Grid) */}
+        {sortedSides.length > 0 && (
+          <div className="mt-5">
+            <h3 className="font-display text-xs font-bold tracking-tight text-[#111111] sm:text-sm">
+              {UI_COPY.sidesTitle[lang]}
+            </h3>
+            <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+              {sortedSides.map((side) => {
+                const isSideSoldOut = side.isAvailable === false;
+                const isChecked =
+                  !isSideSoldOut && selectedSideIds.includes(side.id);
+                const imgKey = `side-${side.id}`;
+                const hasSideImage =
+                  Boolean(side.image) && failedUpsellUrls[imgKey] !== side.image;
+                const sidePrice = side.sizes?.[0]?.price ?? side.price;
+
+                return (
+                  <button
+                    key={side.id}
+                    type="button"
+                    disabled={isSideSoldOut}
+                    onClick={() => {
+                      if (!isSideSoldOut) toggleSide(side.id);
+                    }}
+                    className={`relative flex flex-col rounded-xl border bg-white p-1.5 text-center transition-all ${
+                      isSideSoldOut
+                        ? 'cursor-not-allowed border-[#EBEBE8] opacity-50 grayscale'
+                        : isChecked
+                          ? 'border-[#111111] ring-1 ring-[#111111] active:scale-[0.97]'
+                          : 'border-[#EBEBE8] hover:border-[#111111]/30 active:scale-[0.97]'
+                    }`}
+                  >
+                    <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#F7F7F5]">
+                      {hasSideImage ? (
+                        <img
+                          key={side.image}
+                          src={side.image}
+                          alt={side.name[lang]}
+                          loading="lazy"
+                          onError={() =>
+                            setFailedUpsellUrls((prev) => ({
+                              ...prev,
+                              [imgKey]: side.image,
+                            }))
+                          }
+                          className="h-full w-full object-cover object-center"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-[#F7F7F5]">
+                          <Utensils className="h-4 w-4 text-[#666663]/45" />
+                        </div>
+                      )}
+
+                      {isChecked && (
+                        <span className="absolute top-1.5 end-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#111111] text-white shadow-xs">
+                          <Check className="h-3 w-3 stroke-[2.5]" />
+                        </span>
+                      )}
+
+                      {isSideSoldOut && (
+                        <span className="absolute inset-x-1 top-1/2 -translate-y-1/2 rounded-full bg-[#111111]/90 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                          {UI_COPY.soldOutBadge[lang]}
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="mt-1.5 line-clamp-1 text-[12px] font-semibold text-[#111111]">
+                      {side.name[lang]}
+                    </span>
+                    <span className="mt-0.5 text-[11px] font-medium tabular-nums text-[#555555]">
+                      <span dir="ltr">+{sidePrice}</span>{' '}
                       {RESTAURANT_INFO.currency[lang]}
                     </span>
                   </button>
@@ -340,6 +458,8 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
 export const ItemModal: React.FC<ItemModalProps> = ({
   item,
   initialSize,
+  insideExtras,
+  sideItems,
   lang,
   onClose,
   onAddToOrder,
@@ -374,6 +494,8 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             key={`${item.id}-${initialSize ?? 'default'}`}
             item={item}
             initialSize={initialSize}
+            insideExtras={insideExtras}
+            sideItems={sideItems}
             lang={lang}
             onClose={onClose}
             onAddToOrder={onAddToOrder}

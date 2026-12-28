@@ -31,6 +31,7 @@ export interface MenuItemRow {
   is_chef_choice: boolean;
   is_spicy: boolean;
   is_supplement: boolean;
+  is_side?: boolean;
   chef_note_fr: string | null;
   chef_note_ar: string | null;
   supplement_ids: string[] | null;
