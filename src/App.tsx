@@ -21,7 +21,6 @@ import { MenuCard } from './components/MenuCard';
 import { ItemModal } from './components/ItemModal';
 import { OrderDrawer, type OrderDrawerTab } from './components/OrderDrawer';
 import { OrderReceiptModal } from './components/OrderReceiptModal';
-import { TourVideoModal } from './components/TourVideoModal';
 
 const ORDER_HISTORY_STORAGE_KEY = 'gracias_order_history';
 
@@ -69,7 +68,11 @@ export function App() {
     order: OrderRecord;
     replayAnimation: boolean;
   } | null>(null);
-  const [isTourOpen, setIsTourOpen] = useState(false);
+
+  const tableNumberFromUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('table')?.trim() ?? '';
+  }, []);
 
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
   const isScrollingByClick = useRef(false);
@@ -358,6 +361,8 @@ export function App() {
             return !prev;
           });
         }}
+        isAcceptingOrders={isAcceptingOrders}
+        tableNumber={tableNumberFromUrl}
         hasOrderHistory={orderHistory.length > 0}
         onOpenHistory={() => {
           setOrderTab('history');
@@ -365,7 +370,7 @@ export function App() {
         }}
       />
 
-      <HeroTour lang={lang} onOpenTour={() => setIsTourOpen(true)} />
+      <HeroTour lang={lang} />
 
       {isMenuLoading || !hasMenuLoaded ? (
         <>
@@ -527,7 +532,16 @@ export function App() {
         <p className="font-display font-bold text-[#111111]">
           {RESTAURANT_INFO.name}
         </p>
-        <p className="mt-1">{RESTAURANT_INFO.address[lang]}</p>
+        <p className="mt-1">
+          {RESTAURANT_INFO.address[lang]} ·{' '}
+          <a
+            href={`tel:${RESTAURANT_INFO.phone}`}
+            dir="ltr"
+            className="font-semibold text-[#111111] hover:underline"
+          >
+            {RESTAURANT_INFO.phoneDisplay}
+          </a>
+        </p>
       </footer>
 
       {/* Modals & Drawers */}
@@ -577,12 +591,6 @@ export function App() {
         isOpen={Boolean(receiptModal)}
         onClose={() => setReceiptModal(null)}
         replayAnimation={receiptModal?.replayAnimation ?? true}
-      />
-
-      <TourVideoModal
-        isOpen={isTourOpen}
-        lang={lang}
-        onClose={() => setIsTourOpen(false)}
       />
     </div>
   );

@@ -10,6 +10,8 @@ interface HeaderProps {
   onSearchChange: (value: string) => void;
   isSearchOpen: boolean;
   onToggleSearch: () => void;
+  isAcceptingOrders?: boolean;
+  tableNumber?: string;
   hasOrderHistory?: boolean;
   onOpenHistory?: () => void;
 }
@@ -21,6 +23,8 @@ export const Header: React.FC<HeaderProps> = ({
   onSearchChange,
   isSearchOpen,
   onToggleSearch,
+  isAcceptingOrders = true,
+  tableNumber,
   hasOrderHistory = false,
   onOpenHistory,
 }) => {
@@ -33,55 +37,61 @@ export const Header: React.FC<HeaderProps> = ({
     }
   }, [isSearchOpen]);
 
+  const formattedTable =
+    tableNumber && /^\d$/.test(tableNumber)
+      ? `0${tableNumber}`
+      : tableNumber;
+
   return (
-    <header className="sticky top-0 z-40 border-b border-[#EBEBE8] bg-[#F7F7F5]/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-        {/* Left: Circular Red Gracias Logo + Open Now dot */}
+    <header className="sticky top-0 z-40 border-b border-[#EBEBE8] bg-white/95 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
+        {/* Start: Circular Red Gracias Logo + Brand + Live Status + Table Badge */}
         <a
           href="#top"
-          className="flex items-center gap-3 focus:outline-none"
+          className="flex min-w-0 items-center gap-2.5 focus:outline-none sm:gap-3"
           aria-label="Gracias Home"
         >
-          <svg
-            viewBox="0 0 64 64"
-            className="h-10 w-10 shrink-0 shadow-sm rounded-full"
-            role="img"
-            aria-label="Gracias Logo"
-          >
-            <circle cx="32" cy="32" r="32" fill="#D92323" />
-            <text
-              x="32"
-              y="36.5"
-              textAnchor="middle"
-              fill="#FFFFFF"
-              fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
-              fontWeight="800"
-              fontSize="13.5"
-              letterSpacing="-0.4"
-            >
-              Gracias
-            </text>
-          </svg>
+          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#D92323] shadow-xs">
+            <img
+              src="/logo.png"
+              alt="Gracias Logo"
+              className="h-full w-full object-cover"
+            />
+          </div>
 
-          <div className="flex flex-col">
-            <span className="font-display text-base font-extrabold tracking-tight text-[#111111] leading-none">
+          <div className="min-w-0">
+            <span className="block font-display text-base font-extrabold tracking-tight text-[#111111] leading-none">
               {RESTAURANT_INFO.name}
             </span>
-            <span className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#666663]">
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
-              {RESTAURANT_INFO.statusOpen[lang]}
-            </span>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#666663]">
+                <span
+                  className={`inline-block h-1.5 w-1.5 rounded-full ${
+                    isAcceptingOrders ? 'bg-[#16A34A]' : 'bg-[#D92323]'
+                  }`}
+                />
+                {isAcceptingOrders
+                  ? RESTAURANT_INFO.statusOpen[lang]
+                  : RESTAURANT_INFO.statusClosed[lang]}
+              </span>
+
+              {formattedTable && (
+                <span className="inline-flex items-center rounded-full bg-[#111111] px-2 py-0.5 text-[10px] font-bold text-white">
+                  {UI_COPY.tableBadge[lang]} {formattedTable}
+                </span>
+              )}
+            </div>
           </div>
         </a>
 
-        {/* Right: History Icon (when orders exist) + Search Toggle + Language Switcher */}
-        <div className="flex items-center gap-2">
+        {/* End: History Icon (when orders exist) + Search Toggle + Language Switcher */}
+        <div className="flex shrink-0 items-center gap-2">
           {hasOrderHistory && onOpenHistory && (
             <button
               type="button"
               onClick={onOpenHistory}
               aria-label={lang === 'fr' ? 'Mes commandes' : 'طلباتي السابقة'}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#EBEBE8] bg-white text-[#111111] transition-colors hover:border-[#111111]/30"
+              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] transition-colors hover:border-[#111111]/30"
             >
               <ReceiptText className="h-4 w-4" />
               <span className="absolute top-1.5 end-1.5 h-1.5 w-1.5 rounded-full bg-[#D92323]" />
@@ -95,15 +105,19 @@ export const Header: React.FC<HeaderProps> = ({
             className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
               isSearchOpen
                 ? 'border-[#111111] bg-[#111111] text-white'
-                : 'border-[#EBEBE8] bg-white text-[#111111] hover:border-[#111111]/30'
+                : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]/30'
             }`}
           >
-            {isSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+            {isSearchOpen ? (
+              <X className="h-4 w-4" />
+            ) : (
+              <Search className="h-4 w-4" />
+            )}
           </button>
 
           {/* Language Toggle FR | AR */}
           <div
-            className="flex items-center rounded-full border border-[#EBEBE8] bg-white p-0.5 shadow-[0_1px_4px_rgba(17,17,17,0.03)]"
+            className="flex items-center rounded-full border border-[#EBEBE8] bg-[#F7F7F5] p-0.5"
             role="group"
             aria-label="Language switcher"
           >
@@ -141,7 +155,7 @@ export const Header: React.FC<HeaderProps> = ({
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="overflow-hidden border-t border-[#EBEBE8] bg-white/95"
+            className="overflow-hidden border-t border-[#EBEBE8] bg-white"
           >
             <div className="mx-auto max-w-6xl px-4 py-2.5 sm:px-6">
               <div className="relative flex items-center">

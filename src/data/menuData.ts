@@ -46,28 +46,27 @@ export const RESTAURANT_INFO = {
   name: 'Gracias',
   currency: { fr: 'DA', ar: 'د.ج' } as LocalizedText,
   tagline: {
-    fr: 'Burgers smashés, poutines maison & grillades minute.',
-    ar: 'برجر سماش، بوتين منزلية وسندويشات طازجة.',
+    fr: 'Tacos, burgers smashés & grillades minute.',
+    ar: 'تاكوس، برغر سماش ومشويات طازجة.',
   } as LocalizedText,
   statusOpen: {
     fr: 'Ouvert',
-    ar: 'مفتوح الآن',
+    ar: 'مفتوح',
+  } as LocalizedText,
+  statusClosed: {
+    fr: 'Fermé',
+    ar: 'مغلق',
   } as LocalizedText,
   hours: {
     fr: '11:30 – 01:00',
     ar: '11:30 – 01:00',
   } as LocalizedText,
   address: {
-    fr: 'Boulevard d’Anfa, Casablanca',
-    ar: 'شارع أنفا، الدار البيضاء',
+    fr: 'Takbou / Medea',
+    ar: 'تاكبو / المدية',
   } as LocalizedText,
-  /**
-   * Drop your vertical 9:16 .mp4 file into /public/videos/shop-tour.mp4
-   * and set tourVideoUrl: '/videos/shop-tour.mp4'
-   */
-  tourVideoUrl: '',
-  instagramUrl: 'https://instagram.com',
-  mapsUrl: 'https://maps.google.com',
+  phone: '0560687462',
+  phoneDisplay: '0560 68 74 62',
 };
 
 export const UI_COPY = {
@@ -75,29 +74,9 @@ export const UI_COPY = {
     fr: 'Rechercher un burger, une poutine...',
     ar: 'ابحث عن برجر، بوتين، مشروب...',
   },
-  tourButton: {
-    fr: 'Inside Gracias / Tour',
-    ar: 'جولة داخل مطعم غراسياس',
-  },
-  tourModalTitle: {
-    fr: 'Inside Gracias',
-    ar: 'أجواء مطعم غراسياس',
-  },
-  tourModalSubtitle: {
-    fr: 'Bois brut, brique chaleureuse & cuisine ouverte.',
-    ar: 'خشب دافئ، طوب صناعي ومطبخ مفتوح.',
-  },
-  tourVideoReadyLabel: {
-    fr: 'Visite vidéo bientôt disponible',
-    ar: 'جولة الفيديو قريباً',
-  },
-  visitInstagram: {
-    fr: 'Voir sur Instagram',
-    ar: 'تابعنا على إنستغرام',
-  },
-  openMaps: {
-    fr: 'Itinéraire Google Maps',
-    ar: 'الموقع على خرائط غوغل',
+  tableBadge: {
+    fr: 'Table',
+    ar: 'طاولة',
   },
   chefChoiceBadge: {
     fr: 'Choix du Chef',
