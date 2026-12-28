@@ -9,6 +9,7 @@ export interface SupplementOption {
   id: string;
   name: LocalizedText;
   price: number;
+  isAvailable?: boolean;
 }
 
 export interface SizeOption {
@@ -28,6 +29,7 @@ export interface MenuItem {
    * e.g. '/images/smash-gracias.webp'
    */
   image: string;
+  isAvailable?: boolean;
   isChefChoice?: boolean;
   chefNote?: LocalizedText;
   isSpicy?: boolean;
@@ -112,6 +114,10 @@ export const UI_COPY = {
   spicyBadge: {
     fr: 'Épicé',
     ar: 'حار',
+  },
+  soldOutBadge: {
+    fr: 'Épuisé',
+    ar: 'نفد اليوم',
   },
   supplementsTitle: {
     fr: 'Suppléments',

@@ -221,11 +221,14 @@ export function useAdminOrders() {
   const acceptAndPrintOrder = useCallback(
     async (order: AdminOrder) => {
       const printedAt = new Date().toISOString();
+      // Capture full snapshot before React removes the card from 'pending'
+      const orderSnapshot: AdminOrder = {
+        ...order,
+        status: 'accepted',
+        printed_at: printedAt,
+      };
       await updateOrderStatus(order.id, 'accepted', { printed_at: printedAt });
-      await printOrderTickets(
-        { ...order, status: 'accepted', printed_at: printedAt },
-        storeSettings
-      );
+      await printOrderTickets(orderSnapshot, storeSettings);
     },
     [updateOrderStatus, storeSettings]
   );
@@ -235,13 +238,6 @@ export function useAdminOrders() {
       await updateOrderStatus(orderId, 'rejected', {
         rejection_reason: reason.trim(),
       });
-    },
-    [updateOrderStatus]
-  );
-
-  const completeOrder = useCallback(
-    async (orderId: string) => {
-      await updateOrderStatus(orderId, 'completed');
     },
     [updateOrderStatus]
   );
@@ -262,7 +258,6 @@ export function useAdminOrders() {
     toggleSound,
     acceptAndPrintOrder,
     rejectOrder,
-    completeOrder,
     reprintOrder,
   };
 }

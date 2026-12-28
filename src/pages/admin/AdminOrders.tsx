@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   Bike,
-  Check,
   Eye,
   Loader2,
   MapPin,
@@ -14,10 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import { ThermalReceiptTemplate } from '../../components/admin/ThermalReceiptTemplate';
+import { formatOrderItemLine } from '../../lib/orderFormat';
 import type {
   AdminLanguage,
   AdminOrder,
-  AdminOrderStatus,
   AdminStoreSettings,
 } from '../../types/admin';
 
@@ -30,28 +29,26 @@ interface AdminOrdersProps {
   onToggleSound: () => void;
   onAcceptAndPrint: (order: AdminOrder) => Promise<void>;
   onRejectOrder: (orderId: string, reason: string) => Promise<void>;
-  onCompleteOrder: (orderId: string) => Promise<void>;
   onReprintOrder: (order: AdminOrder) => Promise<void>;
 }
 
-type FilterStatus = 'pending' | 'accepted' | 'completed' | 'rejected';
+type FilterStatus = 'pending' | 'accepted' | 'rejected';
 
 const ORDERS_COPY = {
   soundOn: { fr: 'Son actif', ar: 'الصوت مفعّل' },
   soundOff: { fr: 'Activer le son', ar: 'تفعيل الصوت' },
   tabs: {
     pending: { fr: 'En attente', ar: 'في الانتظار' },
-    accepted: { fr: 'En préparation', ar: 'قيد التحضير' },
-    completed: { fr: 'Terminées', ar: 'مكتملة' },
-    rejected: { fr: 'Refusées', ar: 'مرفوضة' },
+    accepted: { fr: 'Acceptées', ar: 'المقبولة' },
+    rejected: { fr: 'Refusées', ar: 'المرفوضة' },
   },
+  acceptedBadge: { fr: 'Acceptée', ar: 'مقبول' },
   empty: {
     fr: 'Aucune commande dans cette catégorie.',
     ar: 'لا توجد طلبات في هذه القائمة.',
   },
-  acceptPrint: { fr: 'Accepter & Imprimer', ar: 'قبول وطباعة الوصل' },
+  acceptPrint: { fr: 'Accepter & Imprimer', ar: 'قبول وطباعة' },
   reject: { fr: 'Refuser', ar: 'رفض' },
-  markDone: { fr: 'Marquer terminée', ar: 'إكمال الطلب' },
   reprint: { fr: 'Réimprimer', ar: 'إعادة الطباعة' },
   preview: { fr: 'Aperçu du reçu', ar: 'معاينة الوصل' },
   dineIn: { fr: 'Sur place', ar: 'في المطعم' },
@@ -115,7 +112,6 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   onToggleSound,
   onAcceptAndPrint,
   onRejectOrder,
-  onCompleteOrder,
   onReprintOrder,
 }) => {
   const [activeStatus, setActiveStatus] = useState<FilterStatus>('pending');
@@ -130,29 +126,26 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     const map: Record<FilterStatus, number> = {
       pending: 0,
       accepted: 0,
-      completed: 0,
       rejected: 0,
     };
     for (const o of orders) {
-      if (o.status === 'pending') map.pending += 1;
-      else if (o.status === 'accepted' || o.status === 'preparing' || o.status === 'ready')
+      if (o.status === 'pending') {
+        map.pending += 1;
+      } else if (o.status === 'rejected') {
+        map.rejected += 1;
+      } else {
+        // 'accepted', 'preparing', 'ready', and legacy 'completed'
         map.accepted += 1;
-      else if (o.status === 'completed') map.completed += 1;
-      else if (o.status === 'rejected') map.rejected += 1;
+      }
     }
     return map;
   }, [orders]);
 
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
-      if (activeStatus === 'accepted') {
-        return (
-          o.status === 'accepted' ||
-          o.status === 'preparing' ||
-          o.status === 'ready'
-        );
-      }
-      return o.status === (activeStatus as AdminOrderStatus);
+      if (activeStatus === 'pending') return o.status === 'pending';
+      if (activeStatus === 'rejected') return o.status === 'rejected';
+      return o.status !== 'pending' && o.status !== 'rejected';
     });
   }, [orders, activeStatus]);
 
@@ -178,9 +171,8 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       {/* Top Controls: Status Filter Pills + Sound Toggle */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-          {(
-            ['pending', 'accepted', 'completed', 'rejected'] as FilterStatus[]
-          ).map((status) => {
+          {(['pending', 'accepted', 'rejected'] as FilterStatus[]).map(
+            (status) => {
             const isActive = activeStatus === status;
             const count = counts[status];
             return (
@@ -269,6 +261,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                         <span className="rounded-full bg-[#F7F7F5] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#111111]">
                           {isPos ? 'POS' : 'Web'}
                         </span>
+                        {order.status !== 'pending' &&
+                          order.status !== 'rejected' && (
+                            <span className="rounded-full bg-[#111111] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                              {ORDERS_COPY.acceptedBadge[lang]}
+                            </span>
+                          )}
                       </div>
                       <p className="mt-0.5 text-xs font-medium text-[#666663]">
                         {formatOrderTime(order.created_at, lang)}
@@ -329,43 +327,53 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
                   {/* Itemized Breakdown */}
                   <div className="mt-3.5 divide-y divide-[#EBEBE8] border-t border-b border-[#EBEBE8] py-2">
-                    {order.items.map((item, idx) => (
-                      <div key={`${item.item_id}-${idx}`} className="py-2">
-                        <div className="flex items-start justify-between gap-2 text-sm">
-                          <div className="min-w-0 flex-1">
-                            <p className="font-bold text-[#111111]">
-                              {item.qty}×{' '}
-                              {lang === 'ar' && item.name_ar
-                                ? item.name_ar
-                                : item.name_fr}
-                              {item.size ? ` (${item.size})` : ''}
-                            </p>
-                            {lang === 'fr' && item.name_ar && (
-                              <p
-                                dir="rtl"
-                                className="text-xs font-medium text-[#666663]"
-                              >
-                                {item.name_ar}
-                              </p>
-                            )}
-                          </div>
-                          <span className="shrink-0 font-mono text-xs font-extrabold text-[#111111]">
-                            {item.line_total} DA
-                          </span>
-                        </div>
+                    {order.items.map((item, idx) => {
+                      const primaryLine = formatOrderItemLine({
+                        nameFr: item.name_fr,
+                        nameAr: item.name_ar,
+                        size: item.size,
+                        supplements: item.supplements,
+                        lang,
+                        qty: item.qty,
+                      });
+                      const secondaryArLine =
+                        lang === 'fr' && item.name_ar
+                          ? formatOrderItemLine({
+                              nameFr: item.name_fr,
+                              nameAr: item.name_ar,
+                              size: item.size,
+                              supplements: item.supplements,
+                              lang: 'ar',
+                              qty: item.qty,
+                            })
+                          : '';
 
-                        {item.supplements && item.supplements.length > 0 && (
-                          <div className="mt-1 space-y-0.5 ps-4 text-xs text-[#666663]">
-                            {item.supplements.map((sup) => (
-                              <div key={sup.id}>
-                                + {lang === 'ar' ? sup.name_ar : sup.name_fr} (
-                                {sup.price} DA)
-                              </div>
-                            ))}
+                      return (
+                        <div key={`${item.item_id}-${idx}`} className="py-2">
+                          <div className="flex items-start justify-between gap-2 text-sm">
+                            <div className="min-w-0 flex-1">
+                              <p
+                                dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                                className="font-bold text-[#111111]"
+                              >
+                                {primaryLine}
+                              </p>
+                              {secondaryArLine && (
+                                <p
+                                  dir="rtl"
+                                  className="mt-0.5 text-xs font-semibold text-[#222222]"
+                                >
+                                  {secondaryArLine}
+                                </p>
+                              )}
+                            </div>
+                            <span className="shrink-0 font-mono text-xs font-extrabold text-[#111111]">
+                              {item.line_total} DA
+                            </span>
                           </div>
-                        )}
-                      </div>
-                    ))}
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {/* Totals */}
@@ -431,42 +439,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                     </>
                   )}
 
-                  {(order.status === 'accepted' ||
-                    order.status === 'preparing' ||
-                    order.status === 'ready') && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void handleAction(order.id, () =>
-                            onCompleteOrder(order.id)
-                          )
-                        }
-                        className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-[#111111] px-4 py-2.5 text-xs font-bold text-white transition-transform hover:bg-[#111111]/90 active:scale-[0.98] disabled:opacity-60"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5" />
-                        )}
-                        <span>{ORDERS_COPY.markDone[lang]}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void onReprintOrder(order)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#EBEBE8] bg-white px-4 py-2.5 text-xs font-bold text-[#111111] transition-colors hover:border-[#111111]/30"
-                      >
-                        <Printer className="h-3.5 w-3.5" />
-                        <span>{ORDERS_COPY.reprint[lang]}</span>
-                      </button>
-                    </>
-                  )}
-
-                  {(order.status === 'completed' ||
-                    order.status === 'rejected') && (
+                  {order.status !== 'pending' && (
                     <button
                       type="button"
                       onClick={() => void onReprintOrder(order)}

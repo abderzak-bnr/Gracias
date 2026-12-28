@@ -33,8 +33,8 @@ const STATS_COPY = {
   kpis: {
     revenue: { fr: 'Chiffre d’affaires', ar: 'إجمالي المبيعات' },
     validOrders: {
-      fr: 'Commandes validées',
-      ar: 'الطلبات المقبولة والمكتملة',
+      fr: 'Acceptées',
+      ar: 'المقبولة',
     },
     avgBasket: { fr: 'Panier moyen', ar: 'متوسط قيمة الطلب' },
     rejected: { fr: 'Commandes refusées', ar: 'الطلبات المرفوضة' },

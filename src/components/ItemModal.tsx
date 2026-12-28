@@ -57,7 +57,9 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
     item.sizes?.find((s) => s.label === selectedSize)?.price ?? item.price;
 
   const selectedSupplements =
-    item.supplements?.filter((sup) => selectedIds.includes(sup.id)) ?? [];
+    item.supplements?.filter(
+      (sup) => sup.isAvailable !== false && selectedIds.includes(sup.id)
+    ) ?? [];
 
   const supplementsTotal = selectedSupplements.reduce(
     (sum, sup) => sum + sup.price,
@@ -176,13 +178,21 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
             </h3>
             <div className="mt-2.5 divide-y divide-[#EBEBE8] rounded-2xl border border-[#EBEBE8] bg-[#F7F7F5]/60">
               {item.supplements.map((sup) => {
-                const isChecked = selectedIds.includes(sup.id);
+                const isSupSoldOut = sup.isAvailable === false;
+                const isChecked = !isSupSoldOut && selectedIds.includes(sup.id);
                 return (
                   <button
                     key={sup.id}
                     type="button"
-                    onClick={() => toggleSupplement(sup.id)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors hover:bg-white/70"
+                    disabled={isSupSoldOut}
+                    onClick={() => {
+                      if (!isSupSoldOut) toggleSupplement(sup.id);
+                    }}
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors ${
+                      isSupSoldOut
+                        ? 'cursor-not-allowed opacity-50'
+                        : 'hover:bg-white/70'
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <span
@@ -197,6 +207,11 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                       <span className="text-sm font-medium text-[#111111]">
                         {sup.name[lang]}
                       </span>
+                      {isSupSoldOut && (
+                        <span className="rounded-full bg-[#111111] px-2 py-0.5 text-[10px] font-bold text-white">
+                          {UI_COPY.soldOutBadge[lang]}
+                        </span>
+                      )}
                     </div>
                     <span className="text-xs font-bold text-[#111111]">
                       +{sup.price} {RESTAURANT_INFO.currency[lang]}

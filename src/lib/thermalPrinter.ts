@@ -3,6 +3,7 @@ import type {
   AdminStoreSettings,
   PrinterWidth,
 } from '../types/admin';
+import { formatOrderItemLine } from './orderFormat';
 
 function escapeHtml(value: string): string {
   return value
@@ -164,27 +165,32 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
 export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
   const itemsHtml = order.items
     .map((item) => {
-      const sizeStr = item.size ? ` (${escapeHtml(item.size)})` : '';
-      const supsHtml =
-        item.supplements && item.supplements.length > 0
-          ? item.supplements
-              .map(
-                (s) =>
-                  `<div class="sup">+ ${escapeHtml(s.name_fr)} (${s.price} DA)</div>`
-              )
-              .join('')
-          : '';
+      const frLine = formatOrderItemLine({
+        nameFr: item.name_fr,
+        nameAr: item.name_ar,
+        size: item.size,
+        supplements: item.supplements,
+        lang: 'fr',
+        qty: item.qty,
+      });
+      const arLine = item.name_ar
+        ? formatOrderItemLine({
+            nameFr: item.name_fr,
+            nameAr: item.name_ar,
+            size: item.size,
+            supplements: item.supplements,
+            lang: 'ar',
+            qty: item.qty,
+          })
+        : '';
 
       return `
-        <div>
-          <div class="row">
-            <div class="item-name">
-              ${item.qty}x ${escapeHtml(item.name_fr)}${sizeStr}
-              ${item.name_ar ? `<span class="item-ar" dir="rtl">${escapeHtml(item.name_ar)}</span>` : ''}
-            </div>
-            <div class="item-price">${item.line_total} DA</div>
+        <div class="row">
+          <div class="item-name">
+            <span dir="ltr">${escapeHtml(frLine)}</span>
+            ${arLine ? `<span class="item-ar" dir="rtl">${escapeHtml(arLine)}</span>` : ''}
           </div>
-          ${supsHtml}
+          <div class="item-price">${item.line_total} DA</div>
         </div>
       `;
     })
@@ -241,23 +247,29 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
 export function buildKitchenTicketBodyHtml(order: AdminOrder): string {
   const itemsHtml = order.items
     .map((item) => {
-      const sizeStr = item.size ? ` [${escapeHtml(item.size)}]` : '';
-      const supsHtml =
-        item.supplements && item.supplements.length > 0
-          ? item.supplements
-              .map(
-                (s) => `<div class="kitchen-sup">+ ${escapeHtml(s.name_fr)}</div>`
-              )
-              .join('')
-          : '';
+      const frLine = formatOrderItemLine({
+        nameFr: item.name_fr,
+        nameAr: item.name_ar,
+        size: item.size,
+        supplements: item.supplements,
+        lang: 'fr',
+        qty: item.qty,
+      });
+      const arLine = item.name_ar
+        ? formatOrderItemLine({
+            nameFr: item.name_fr,
+            nameAr: item.name_ar,
+            size: item.size,
+            supplements: item.supplements,
+            lang: 'ar',
+            qty: item.qty,
+          })
+        : '';
 
       return `
-        <div>
-          <div class="kitchen-item">
-            ${item.qty}x ${escapeHtml(item.name_fr)}${sizeStr}
-            ${item.name_ar ? `<span class="kitchen-ar" dir="rtl">${escapeHtml(item.name_ar)}</span>` : ''}
-          </div>
-          ${supsHtml}
+        <div class="kitchen-item" style="margin: 8px 0;">
+          <div dir="ltr">${escapeHtml(frLine)}</div>
+          ${arLine ? `<span class="kitchen-ar" dir="rtl">${escapeHtml(arLine)}</span>` : ''}
         </div>
       `;
     })
@@ -345,39 +357,53 @@ export async function printOrderTickets(
     return;
   }
 
-  // Web browser fallback: isolated hidden iframe print
+  // Web browser fallback: top-level Print Portal (#gracias-print-root) directly in document.body
   if (typeof document === 'undefined') return;
 
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.setAttribute('aria-hidden', 'true');
-  document.body.appendChild(iframe);
+  const existingRoot = document.getElementById('gracias-print-root');
+  if (existingRoot) existingRoot.remove();
+  const existingPageStyle = document.getElementById('gracias-page-size');
+  if (existingPageStyle) existingPageStyle.remove();
 
-  const doc = iframe.contentWindow?.document;
-  if (!doc) {
-    document.body.removeChild(iframe);
-    return;
-  }
+  const pageStyle = document.createElement('style');
+  pageStyle.id = 'gracias-page-size';
+  pageStyle.textContent = `@page { size: ${paperWidth} auto; margin: 0; }`;
+  document.head.appendChild(pageStyle);
 
-  doc.open();
-  doc.write(fullHtml);
-  doc.close();
+  const printRoot = document.createElement('div');
+  printRoot.id = 'gracias-print-root';
+  printRoot.setAttribute('data-width', paperWidth);
 
-  setTimeout(() => {
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } finally {
-      setTimeout(() => {
-        if (iframe.parentNode) {
-          iframe.parentNode.removeChild(iframe);
-        }
-      }, 1500);
-    }
-  }, 150);
+  const customerBody = buildCustomerReceiptBodyHtml(order);
+  const kitchenBody = settings.print_kitchen_copy
+    ? `<div class="page-break"></div>${buildKitchenTicketBodyHtml(order)}`
+    : '';
+  printRoot.innerHTML = `${customerBody}${kitchenBody}`;
+  document.body.appendChild(printRoot);
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    window.removeEventListener('afterprint', cleanup);
+    printRoot.remove();
+    pageStyle.remove();
+  };
+
+  window.addEventListener('afterprint', cleanup, { once: true });
+
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          try {
+            window.print();
+          } finally {
+            setTimeout(cleanup, 60000);
+            resolve();
+          }
+        }, 120);
+      });
+    });
+  });
 }

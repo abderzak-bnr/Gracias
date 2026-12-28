@@ -27,10 +27,14 @@ export const MenuCard: React.FC<MenuCardProps> = ({
   onQuickRemove,
 }) => {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [selectedSize, setSelectedSize] = useState<'M' | 'L' | 'XL' | undefined>(
     () => item.sizes?.[0]?.label
   );
+  const isSoldOut = item.isAvailable === false;
+  const hasSizes = Boolean(item.sizes && item.sizes.length > 0);
   const showImage = Boolean(item.image) && failedUrl !== item.image;
+  const isImageLoaded = loadedUrl === item.image;
 
   const activeSizeObj = item.sizes?.find((s) => s.label === selectedSize);
   const displayPrice = activeSizeObj ? activeSizeObj.price : item.price;
@@ -50,43 +54,76 @@ export const MenuCard: React.FC<MenuCardProps> = ({
 
   return (
     <article
-      onClick={() => onSelect(item, selectedSize)}
-      className={`group relative flex cursor-pointer flex-col justify-between rounded-2xl border bg-white p-2.5 shadow-[0_1px_4px_rgba(17,17,17,0.03)] transition-all duration-200 hover:shadow-[0_6px_20px_rgba(17,17,17,0.06)] ${
-        totalItemQuantity >= 1
-          ? 'border-[#111111]/35'
-          : 'border-[#EBEBE8] hover:border-[#111111]/25'
+      onClick={() => {
+        if (!isSoldOut) onSelect(item, selectedSize);
+      }}
+      className={`group relative flex flex-col justify-between rounded-2xl border bg-white p-2.5 shadow-[0_1px_4px_rgba(17,17,17,0.03)] transition-all duration-200 ${
+        isSoldOut
+          ? 'cursor-default border-[#EBEBE8]'
+          : totalItemQuantity >= 1
+            ? 'cursor-pointer border-[#111111]/35 hover:shadow-[0_6px_20px_rgba(17,17,17,0.06)]'
+            : 'cursor-pointer border-[#EBEBE8] hover:border-[#111111]/25 hover:shadow-[0_6px_20px_rgba(17,17,17,0.06)]'
       }`}
     >
       {/* Top: Image Container (~60%) */}
       <div>
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F7F7F5] shadow-[0_6px_16px_rgba(17,17,17,0.08)]">
           {showImage ? (
-            <img
-              key={item.image}
-              src={item.image}
-              alt={item.name[lang]}
-              loading="lazy"
-              onError={() => setFailedUrl(item.image)}
-              className="h-full w-full object-cover drop-shadow-[0_4px_10px_rgba(17,17,17,0.08)] transition-transform duration-200 group-hover:-translate-y-1 active:scale-105"
-            />
+            <>
+              {!isImageLoaded && (
+                <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+              )}
+              <img
+                key={item.image}
+                src={item.image}
+                alt={item.name[lang]}
+                loading="lazy"
+                onLoad={() => setLoadedUrl(item.image)}
+                onError={() => setFailedUrl(item.image)}
+                className={`h-full w-full object-cover drop-shadow-[0_4px_10px_rgba(17,17,17,0.08)] transition-all duration-200 ${
+                  isImageLoaded ? 'opacity-100' : 'opacity-0'
+                } ${
+                  isSoldOut
+                    ? 'grayscale opacity-55'
+                    : 'group-hover:-translate-y-1 active:scale-105'
+                }`}
+              />
+            </>
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-[#F7F7F5]">
+            <div
+              className={`flex h-full w-full items-center justify-center bg-[#F7F7F5] ${
+                isSoldOut ? 'opacity-55' : ''
+              }`}
+            >
               <span className="font-display text-xs font-bold text-[#111111]">
                 Gracias
               </span>
             </div>
           )}
 
-          {item.isChefChoice && (
-            <span className="absolute top-2 start-2 z-10 inline-flex items-center gap-1 rounded-full border border-[#D92323]/20 bg-white/95 px-2 py-0.5 text-[10px] font-medium text-[#D92323] shadow-xs">
-              <ChefHat className="h-3 w-3 shrink-0" />
-              {UI_COPY.chefChoiceBadge[lang]}
+          {isSoldOut ? (
+            <span className="absolute top-2 start-2 z-10 inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#D92323]" />
+              {UI_COPY.soldOutBadge[lang]}
             </span>
+          ) : (
+            item.isChefChoice && (
+              <span className="absolute top-2 start-2 z-10 inline-flex items-center gap-1 rounded-full border border-[#D92323]/20 bg-white/95 px-2 py-0.5 text-[10px] font-medium text-[#D92323] shadow-xs">
+                <ChefHat className="h-3 w-3 shrink-0" />
+                {UI_COPY.chefChoiceBadge[lang]}
+              </span>
+            )
           )}
         </div>
 
         {/* Bold 1-line Dish Title */}
-        <h3 className="mt-2.5 truncate font-display text-sm font-bold tracking-tight text-[#111111] transition-colors group-hover:text-[#D92323]">
+        <h3
+          className={`mt-2.5 truncate font-display text-sm font-bold tracking-tight transition-colors ${
+            isSoldOut
+              ? 'text-[#666663]'
+              : 'text-[#111111] group-hover:text-[#D92323]'
+          }`}
+        >
           {item.name[lang]}
         </h3>
 
@@ -122,18 +159,23 @@ export const MenuCard: React.FC<MenuCardProps> = ({
 
       {/* Bottom: Fixed Single-Row Bar (Zero Layout Shift) */}
       <div className="mt-2.5 flex min-h-[32px] items-center justify-between gap-1">
-        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#111111] px-2 py-1 text-[11px] font-bold tracking-tight text-white">
+        <span
+          className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-bold tracking-tight text-white ${
+            isSoldOut ? 'bg-[#111111]/45' : 'bg-[#111111]'
+          }`}
+        >
           {displayPrice} {RESTAURANT_INFO.currency[lang]}
         </span>
 
-        <motion.div
+        {!isSoldOut && (
+          <motion.div
           layout
           transition={{ type: 'spring', stiffness: 500, damping: 34 }}
           onClick={(e) => e.stopPropagation()}
-          className={`flex h-8 shrink-0 items-center overflow-hidden rounded-full ${
+          className={`flex shrink-0 items-center overflow-hidden rounded-full ${
             activeQuantity >= 1
-              ? 'bg-[#111111] text-white shadow-xs'
-              : 'border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]'
+              ? 'h-8 bg-[#111111] text-white shadow-xs'
+              : 'h-9 border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]'
           }`}
         >
           <AnimatePresence mode="popLayout" initial={false}>
@@ -147,12 +189,16 @@ export const MenuCard: React.FC<MenuCardProps> = ({
                 transition={{ duration: 0.12 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onQuickAdd(item, selectedSize);
+                  if (hasSizes) {
+                    onSelect(item, selectedSize);
+                  } else {
+                    onQuickAdd(item, selectedSize);
+                  }
                 }}
                 aria-label={`Add ${item.name[lang]}`}
-                className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[#111111] hover:text-white active:scale-90"
+                className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-[#111111] hover:text-white active:scale-90"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-4 w-4" />
               </motion.button>
             ) : (
               <motion.div
@@ -191,7 +237,8 @@ export const MenuCard: React.FC<MenuCardProps> = ({
               </motion.div>
             )}
           </AnimatePresence>
-        </motion.div>
+          </motion.div>
+        )}
       </div>
     </article>
   );

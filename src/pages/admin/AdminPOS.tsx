@@ -9,11 +9,11 @@ import {
   Printer,
   Search,
   ShoppingBag,
-  SlidersHorizontal,
   Trash2,
   Utensils,
   X,
 } from 'lucide-react';
+import { formatOrderItemLine } from '../../lib/orderFormat';
 import { supabase } from '../../lib/supabase';
 import { printOrderTickets } from '../../lib/thermalPrinter';
 import type {
@@ -47,7 +47,7 @@ const POS_COPY = {
     ar: 'ابحث عن طبق (عربي / فرنسي)...',
   },
   allCategories: { fr: 'Tous', ar: 'الكل' },
-  soldOut: { fr: 'Épuisé', ar: 'نفد' },
+  soldOut: { fr: 'Épuisé', ar: 'نفد اليوم' },
   ticketTitle: { fr: 'Ticket en cours', ar: 'الطلب الحالي' },
   clear: { fr: 'Vider', ar: 'مسح' },
   emptyTicket: {
@@ -246,10 +246,13 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
 
   const handleCardClick = (item: AdminMenuItem) => {
     if (!item.is_available) return;
+    openCustomizeModal(item);
+  };
+
+  const handleQuickAddClick = (item: AdminMenuItem) => {
+    if (!item.is_available) return;
     if (item.sizes && item.sizes.length > 0) {
-      setModalSize(item.sizes[0].label);
-      setModalSupIds([]);
-      setCustomizeItem(item);
+      openCustomizeModal(item);
       return;
     }
     addLineToTicket(item, null, []);
@@ -483,12 +486,12 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        openCustomizeModal(item);
+                        handleQuickAddClick(item);
                       }}
-                      aria-label="Customize item"
-                      className="flex h-7 w-7 items-center justify-center rounded-full border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]"
+                      aria-label={`Add ${lang === 'ar' ? item.name_ar : item.name_fr}`}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] transition-colors hover:border-[#111111] hover:bg-[#111111] hover:text-white active:scale-90"
                     >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <Plus className="h-4 w-4" />
                     </button>
                   )}
                 </div>
@@ -586,18 +589,18 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
                 className="flex items-start justify-between gap-2 rounded-xl bg-[#F7F7F5]/80 p-2.5"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-[#111111]">
-                    {lang === 'ar' ? line.item.name_ar : line.item.name_fr}
-                    {line.size ? ` (${line.size})` : ''}
+                  <p
+                    dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                    className="text-xs font-bold text-[#111111]"
+                  >
+                    {formatOrderItemLine({
+                      nameFr: line.item.name_fr,
+                      nameAr: line.item.name_ar,
+                      size: line.size,
+                      supplements: line.supplements,
+                      lang,
+                    })}
                   </p>
-                  {line.supplements.length > 0 && (
-                    <p className="mt-0.5 text-[10px] text-[#666663]">
-                      +{' '}
-                      {line.supplements
-                        .map((s) => (lang === 'ar' ? s.name_ar : s.name_fr))
-                        .join(', ')}
-                    </p>
-                  )}
                   <p className="mt-1 font-mono text-[11px] font-extrabold text-[#111111]">
                     {line.lineTotal} DA
                   </p>

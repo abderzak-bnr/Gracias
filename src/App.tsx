@@ -44,6 +44,9 @@ export function App() {
     bestSellerIds,
     deliveryFee,
     isAcceptingOrders,
+    isLoading: isMenuLoading,
+    hasLoaded: hasMenuLoaded,
+    error: menuError,
   } = useMenuData();
   const [lang, setLang] = useState<Language>('fr');
   const [searchQuery, setSearchQuery] = useState('');
@@ -364,92 +367,160 @@ export function App() {
 
       <HeroTour lang={lang} onOpenTour={() => setIsTourOpen(true)} />
 
-      {visibleCategories.length > 0 && (
-        <CategoryNav
-          categories={visibleCategories}
-          items={menuItems}
-          activeCategoryId={
-            visibleCategories.some((c) => c.id === activeCategoryId)
-              ? activeCategoryId
-              : visibleCategories[0].id
-          }
-          lang={lang}
-          onSelectCategory={handleSelectCategory}
-        />
-      )}
-
-      {!searchQuery.trim() && (
-        <BestSellersStrip
-          lang={lang}
-          items={menuItems}
-          bestSellerIds={bestSellerIds}
-          orderItems={orderItems}
-          onSelect={(item) => setModalSelection({ item })}
-          onQuickAdd={(item) => handleQuickAdd(item)}
-          onQuickRemove={(item) => handleQuickRemove(item)}
-        />
-      )}
-
-      {/* Menu Sections */}
-      <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
-        {visibleCategories.length === 0 ? (
-          <div className="rounded-3xl border border-[#EBEBE8] bg-white px-6 py-14 text-center">
-            <p className="text-sm font-medium text-[#666663]">
-              {UI_COPY.noResults[lang]}
-            </p>
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="mt-4 rounded-full bg-[#111111] px-5 py-2 text-xs font-bold text-white"
-            >
-              {UI_COPY.resetSearch[lang]}
-            </button>
+      {isMenuLoading || !hasMenuLoaded ? (
+        <>
+          {/* Skeleton Category Pills */}
+          <div className="sticky top-16 z-30 border-b border-[#EBEBE8] bg-[#F7F7F5]/95 backdrop-blur-md">
+            <div className="no-scrollbar mx-auto flex max-w-6xl items-center gap-2 overflow-x-auto px-4 py-3 sm:px-6">
+              {[84, 92, 108, 96, 88].map((w, idx) => (
+                <div
+                  key={idx}
+                  style={{ width: `${w}px` }}
+                  className="h-9 shrink-0 animate-pulse rounded-full border border-[#EBEBE8] bg-white"
+                />
+              ))}
+            </div>
           </div>
-        ) : (
-          <div className="space-y-10">
-            {visibleCategories.map((category) => (
-              <section
-                key={category.id}
-                data-category-id={category.id}
-                ref={(el) => {
-                  sectionRefs.current[category.id] = el;
-                }}
-                className="scroll-mt-36"
-              >
-                <div className="mb-4 flex items-baseline justify-between gap-4 border-b border-[#EBEBE8] pb-2.5">
-                  <div>
-                    <h2 className="font-display text-xl font-extrabold tracking-tight text-[#111111] sm:text-2xl">
-                      {category.name[lang]}
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[#666663] sm:text-sm">
-                      {category.subtitle[lang]}
-                    </p>
+
+          {/* Skeleton Best Sellers Strip */}
+          <section className="mx-auto max-w-6xl pt-5 pb-1">
+            <div className="mb-3 flex items-center gap-2 px-4 sm:px-6">
+              <span className="h-2 w-2 rounded-full bg-[#D92323]/40" />
+              <div className="h-4 w-32 animate-pulse rounded-full bg-[#EBEBE8]" />
+            </div>
+            <div className="no-scrollbar flex gap-3 overflow-x-auto px-4 pb-2 sm:px-6">
+              {[1, 2, 3, 4].map((idx) => (
+                <div
+                  key={idx}
+                  className="w-[155px] shrink-0 rounded-2xl border border-[#EBEBE8] bg-white p-2.5"
+                >
+                  <div className="h-24 w-full animate-pulse rounded-xl bg-[#F7F7F5]" />
+                  <div className="mt-2.5 h-4 w-24 animate-pulse rounded-full bg-[#F7F7F5]" />
+                  <div className="mt-2 flex items-center justify-between">
+                    <div className="h-6 w-14 animate-pulse rounded-full bg-[#EBEBE8]" />
+                    <div className="h-8 w-8 animate-pulse rounded-full bg-[#F7F7F5]" />
                   </div>
-                  <span className="shrink-0 rounded-full border border-[#EBEBE8] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#666663]">
-                    {category.items.length}
-                  </span>
                 </div>
+              ))}
+            </div>
+          </section>
 
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                  {category.items.map((item) => (
-                    <MenuCard
-                      key={item.id}
-                      item={item}
-                      lang={lang}
-                      orderItems={orderItems}
-                      onSelect={(selected, initialSize) =>
-                        setModalSelection({ item: selected, initialSize })
-                      }
-                      onQuickAdd={handleQuickAdd}
-                      onQuickRemove={handleQuickRemove}
-                    />
-                  ))}
+          {/* Skeleton 2-Column Square Menu Grid */}
+          <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
+            <div className="mb-4 flex items-baseline justify-between border-b border-[#EBEBE8] pb-2.5">
+              <div className="h-6 w-28 animate-pulse rounded-full bg-[#EBEBE8]" />
+              <div className="h-5 w-7 animate-pulse rounded-full bg-white" />
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {[1, 2, 3, 4, 5, 6].map((idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl border border-[#EBEBE8] bg-white p-2.5"
+                >
+                  <div className="aspect-[4/3] w-full animate-pulse rounded-xl bg-[#F7F7F5]" />
+                  <div className="mt-2.5 h-4 w-3/4 animate-pulse rounded-full bg-[#F7F7F5]" />
+                  <div className="mt-3 flex items-center justify-between">
+                    <div className="h-6 w-14 animate-pulse rounded-full bg-[#EBEBE8]" />
+                    <div className="h-8 w-8 animate-pulse rounded-full bg-[#F7F7F5]" />
+                  </div>
                 </div>
-              </section>
-            ))}
-          </div>
-        )}
-      </main>
+              ))}
+            </div>
+          </main>
+        </>
+      ) : (
+        <>
+          {visibleCategories.length > 0 && (
+            <CategoryNav
+              categories={visibleCategories}
+              items={menuItems}
+              activeCategoryId={
+                visibleCategories.some((c) => c.id === activeCategoryId)
+                  ? activeCategoryId
+                  : visibleCategories[0].id
+              }
+              lang={lang}
+              onSelectCategory={handleSelectCategory}
+            />
+          )}
+
+          {!searchQuery.trim() && (
+            <BestSellersStrip
+              lang={lang}
+              items={menuItems}
+              bestSellerIds={bestSellerIds}
+              orderItems={orderItems}
+              onSelect={(item) => setModalSelection({ item })}
+              onQuickAdd={(item) => handleQuickAdd(item)}
+              onQuickRemove={(item) => handleQuickRemove(item)}
+            />
+          )}
+
+          {/* Menu Sections */}
+          <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
+            {!isMenuLoading &&
+            hasMenuLoaded &&
+            !menuError &&
+            filteredItems.length === 0 ? (
+              <div className="rounded-3xl border border-[#EBEBE8] bg-white px-6 py-14 text-center">
+                <p className="text-sm font-medium text-[#666663]">
+                  {UI_COPY.noResults[lang]}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="mt-4 rounded-full bg-[#111111] px-5 py-2 text-xs font-bold text-white"
+                >
+                  {UI_COPY.resetSearch[lang]}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-10">
+                {visibleCategories.map((category) => (
+                  <section
+                    key={category.id}
+                    data-category-id={category.id}
+                    ref={(el) => {
+                      sectionRefs.current[category.id] = el;
+                    }}
+                    className="scroll-mt-36"
+                  >
+                    <div className="mb-4 flex items-baseline justify-between gap-4 border-b border-[#EBEBE8] pb-2.5">
+                      <div>
+                        <h2 className="font-display text-xl font-extrabold tracking-tight text-[#111111] sm:text-2xl">
+                          {category.name[lang]}
+                        </h2>
+                        <p className="mt-0.5 text-xs text-[#666663] sm:text-sm">
+                          {category.subtitle[lang]}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-[#EBEBE8] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#666663]">
+                        {category.items.length}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                      {category.items.map((item) => (
+                        <MenuCard
+                          key={item.id}
+                          item={item}
+                          lang={lang}
+                          orderItems={orderItems}
+                          onSelect={(selected, initialSize) =>
+                            setModalSelection({ item: selected, initialSize })
+                          }
+                          onQuickAdd={handleQuickAdd}
+                          onQuickRemove={handleQuickRemove}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </main>
+        </>
+      )}
 
       {/* Minimalist Footer */}
       <footer className="mx-auto mt-14 max-w-6xl border-t border-[#EBEBE8] px-4 py-6 text-center text-xs text-[#666663] sm:px-6">

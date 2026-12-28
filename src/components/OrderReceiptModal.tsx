@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { RotateCcw, X } from 'lucide-react';
 import { RESTAURANT_INFO, type Language } from '../data/menuData';
+import { formatOrderItemLine } from '../lib/orderFormat';
 import type { OrderLineItem } from '../types/order';
 import { ReceiptPrinter, type ReceiptPrinterStage } from './ReceiptPrinter';
 
@@ -139,23 +140,24 @@ const ReceiptContent: React.FC<ReceiptContentProps> = ({
               {order.items.map((line) => (
                 <div key={line.lineId}>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-bold text-[#111111]">
-                      {line.quantity}× {line.item.name[lang]}
-                      {line.selectedSize ? ` (${line.selectedSize})` : ''}
+                    <span
+                      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                      className="font-bold text-[#111111]"
+                    >
+                      {formatOrderItemLine({
+                        nameFr: line.item.name.fr,
+                        nameAr: line.item.name.ar,
+                        size: line.selectedSize,
+                        supplements: line.selectedSupplements,
+                        lang,
+                        qty: line.quantity,
+                      })}
                     </span>
                     <span className="shrink-0 font-bold tabular-nums text-[#111111]">
                       {line.unitTotal * line.quantity}{' '}
                       {RESTAURANT_INFO.currency[lang]}
                     </span>
                   </div>
-
-                  {line.selectedSupplements.length > 0 && (
-                    <div className="mt-0.5 ps-3 text-[10px] text-[#555555]">
-                      {line.selectedSupplements.map((sup) => (
-                        <div key={sup.id}>+ {sup.name[lang]}</div>
-                      ))}
-                    </div>
-                  )}
 
                   {line.note && (
                     <div className="mt-0.5 ps-3 text-[10px] italic text-[#D92323]">

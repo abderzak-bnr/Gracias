@@ -26,6 +26,8 @@ interface UseMenuDataResult {
   deliveryFee: number;
   isAcceptingOrders: boolean;
   isLoading: boolean;
+  hasLoaded: boolean;
+  error: string | null;
   source: 'supabase' | 'fallback';
 }
 
@@ -65,6 +67,7 @@ function mapMenuItemRow(
     sizes: Array.isArray(row.sizes) && row.sizes.length > 0 ? row.sizes : undefined,
     // Map image_url directly untouched; null/empty stays '' (never falls back to local menuData)
     image: typeof row.image_url === 'string' ? row.image_url.trim() : '',
+    isAvailable: Boolean(row.is_available),
     isChefChoice: Boolean(row.is_chef_choice),
     chefNote:
       row.chef_note_fr || row.chef_note_ar
@@ -84,6 +87,8 @@ export function useMenuData(): UseMenuDataResult {
   const [storeSettings, setStoreSettings] = useState<StoreSettingsRow | null>(null);
   const [useFallback, setUseFallback] = useState<boolean>(!isSupabaseConfigured);
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
+  const [hasLoaded, setHasLoaded] = useState<boolean>(!isSupabaseConfigured);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
@@ -117,21 +122,28 @@ export function useMenuData(): UseMenuDataResult {
           (catRes.data.length === 0 && itemRes.data.length === 0)
         ) {
           setUseFallback(true);
+          setError(null);
           setIsLoading(false);
+          setHasLoaded(true);
           return;
         }
 
+        // Commit categories, items, and loading flags together so no intermediate empty state renders
         setCategoryRows(catRes.data);
         setItemRows(itemRes.data);
         if (!settingsRes.error && settingsRes.data) {
           setStoreSettings(settingsRes.data);
         }
         setUseFallback(false);
+        setError(null);
         setIsLoading(false);
+        setHasLoaded(true);
       } catch {
         if (!isMounted) return;
         setUseFallback(true);
+        setError(null);
         setIsLoading(false);
+        setHasLoaded(true);
       }
     }
 
@@ -221,7 +233,24 @@ export function useMenuData(): UseMenuDataResult {
         deliveryFee: 0,
         isAcceptingOrders: true,
         isLoading: false,
+        hasLoaded: true,
+        error: null,
         source: 'fallback',
+      };
+    }
+
+    if (isLoading || !hasLoaded) {
+      return {
+        categories: [],
+        items: [],
+        bestSellerIds: [],
+        supplements: [],
+        deliveryFee: 0,
+        isAcceptingOrders: true,
+        isLoading: true,
+        hasLoaded: false,
+        error: null,
+        source: 'supabase',
       };
     }
 
@@ -229,11 +258,12 @@ export function useMenuData(): UseMenuDataResult {
     const liveSupplements: SupplementOption[] = [];
 
     for (const row of itemRows) {
-      if (row.is_supplement && row.is_available) {
+      if (row.is_supplement) {
         const sup: SupplementOption = {
           id: row.id,
           name: { fr: row.name_fr, ar: row.name_ar },
           price: Number(row.price),
+          isAvailable: Boolean(row.is_available),
         };
         supplementsById.set(row.id, sup);
         liveSupplements.push(sup);
@@ -249,19 +279,22 @@ export function useMenuData(): UseMenuDataResult {
       .filter((row) => row.slug !== 'supplements')
       .map(mapCategoryRow);
     const liveItems = itemRows
-      .filter((row) => !row.is_supplement && row.is_available)
+      .filter((row) => !row.is_supplement)
       .map((row) =>
         mapMenuItemRow(row, categorySlugById, supplementsById, liveSupplements)
-      );
-
-    const liveBestSellerIds = itemRows
-      .filter(
-        (row) => !row.is_supplement && row.is_available && row.is_best_seller
       )
       .sort(
         (a, b) =>
+          Number(b.isAvailable !== false) - Number(a.isAvailable !== false)
+      );
+
+    const liveBestSellerIds = itemRows
+      .filter((row) => !row.is_supplement && row.is_best_seller)
+      .sort(
+        (a, b) =>
+          Number(b.is_available) - Number(a.is_available) ||
           (a.best_seller_order ?? a.sort_order) -
-          (b.best_seller_order ?? b.sort_order)
+            (b.best_seller_order ?? b.sort_order)
       )
       .map((row) => row.id);
 
@@ -273,7 +306,17 @@ export function useMenuData(): UseMenuDataResult {
       deliveryFee: storeSettings ? Number(storeSettings.delivery_fee) : 0,
       isAcceptingOrders: storeSettings ? storeSettings.is_accepting_orders : true,
       isLoading,
+      hasLoaded,
+      error,
       source: 'supabase',
     };
-  }, [useFallback, categoryRows, itemRows, storeSettings, isLoading]);
+  }, [
+    useFallback,
+    categoryRows,
+    itemRows,
+    storeSettings,
+    isLoading,
+    hasLoaded,
+    error,
+  ]);
 }

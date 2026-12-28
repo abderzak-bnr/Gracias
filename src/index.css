@@ -53,3 +53,151 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* ============================================================================
+   Thermal Print Portal (#gracias-print-root)
+   ============================================================================ */
+@media screen {
+  #gracias-print-root {
+    display: none !important;
+  }
+}
+
+@media print {
+  #root {
+    display: none !important;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    width: 100% !important;
+    height: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #gracias-print-root {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    color: #000000 !important;
+    background: #FFFFFF !important;
+    font-family: 'IBM Plex Sans Arabic', 'Tahoma', 'Arial', monospace !important;
+    line-height: 1.35 !important;
+  }
+
+  #gracias-print-root[data-width='80mm'] {
+    max-width: 72mm !important;
+    font-size: 12px !important;
+  }
+
+  #gracias-print-root[data-width='58mm'] {
+    max-width: 48mm !important;
+    font-size: 11px !important;
+  }
+
+  #gracias-print-root .ticket {
+    width: 100%;
+    padding: 4mm 1mm 6mm;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+
+  #gracias-print-root .center {
+    text-align: center;
+  }
+  #gracias-print-root .bold {
+    font-weight: 800;
+  }
+  #gracias-print-root .brand {
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 2px;
+    text-align: center;
+  }
+  #gracias-print-root .order-num {
+    font-size: 24px;
+    font-weight: 900;
+    text-align: center;
+    margin: 4px 0;
+    letter-spacing: 1px;
+  }
+  #gracias-print-root .divider {
+    border-top: 1px dashed #000000 !important;
+    margin: 6px 0;
+  }
+  #gracias-print-root .divider-solid {
+    border-top: 2px solid #000000 !important;
+    margin: 6px 0;
+  }
+  #gracias-print-root .meta {
+    font-size: 11px;
+    font-weight: 700;
+  }
+  #gracias-print-root .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 4px 0;
+  }
+  #gracias-print-root .item-name {
+    flex: 1;
+    font-weight: 700;
+  }
+  #gracias-print-root .item-ar {
+    display: block;
+    direction: rtl;
+    unicode-bidi: isolate;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  #gracias-print-root .item-price {
+    white-space: nowrap;
+    font-weight: 800;
+  }
+  #gracias-print-root .sup {
+    padding-left: 10px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+  #gracias-print-root .total-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 15px;
+    font-weight: 900;
+    margin: 6px 0;
+  }
+  #gracias-print-root .kitchen-item {
+    font-size: 15px;
+    font-weight: 900;
+    margin: 6px 0 2px;
+  }
+  #gracias-print-root .kitchen-ar {
+    display: block;
+    direction: rtl;
+    unicode-bidi: isolate;
+    font-size: 14px;
+    font-weight: 800;
+  }
+  #gracias-print-root .kitchen-sup {
+    padding-left: 12px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  #gracias-print-root .footer {
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    margin-top: 8px;
+  }
+  #gracias-print-root .page-break {
+    page-break-after: always;
+    break-after: page;
+    height: 0;
+  }
+}

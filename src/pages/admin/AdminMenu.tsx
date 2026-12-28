@@ -43,7 +43,7 @@ const MENU_COPY = {
   addItem: { fr: 'Ajouter un plat', ar: 'إضافة وجبة' },
   manageCategories: { fr: 'Catégories', ar: 'الأقسام' },
   available: { fr: 'Disponible', ar: 'متوفر' },
-  unavailable: { fr: 'Épuisé', ar: 'غير متوفر' },
+  unavailable: { fr: 'Épuisé', ar: 'نفد اليوم' },
   bestSeller: { fr: 'Best Seller', ar: 'الأكثر طلباً' },
   chefChoice: { fr: 'Chef', ar: 'الشيف' },
   supplement: { fr: 'Supplément', ar: 'إضافة' },

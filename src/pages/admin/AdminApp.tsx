@@ -37,7 +37,6 @@ export function AdminApp() {
     toggleSound,
     acceptAndPrintOrder,
     rejectOrder,
-    completeOrder,
     reprintOrder,
   } = useAdminOrders();
 
@@ -112,7 +111,6 @@ export function AdminApp() {
           onToggleSound={toggleSound}
           onAcceptAndPrint={acceptAndPrintOrder}
           onRejectOrder={rejectOrder}
-          onCompleteOrder={completeOrder}
           onReprintOrder={reprintOrder}
         />
       )}

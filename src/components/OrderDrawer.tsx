@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { RESTAURANT_INFO, UI_COPY, type Language } from '../data/menuData';
+import { formatOrderItemLine } from '../lib/orderFormat';
 import type {
   FulfillmentMode,
   OrderLineItem,
@@ -380,25 +381,18 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                               className="flex items-start justify-between gap-3 rounded-2xl border border-[#EBEBE8] bg-[#F7F7F5]/60 p-3"
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
-                                  <h3 className="font-display text-sm font-bold text-[#111111]">
-                                    {line.item.name[lang]}
-                                  </h3>
-                                  {line.selectedSize && (
-                                    <span className="inline-flex shrink-0 items-center rounded-full border border-[#EBEBE8] bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
-                                      {line.selectedSize}
-                                    </span>
-                                  )}
-                                </div>
-
-                                {line.selectedSupplements.length > 0 && (
-                                  <p className="mt-1 text-xs text-[#666663]">
-                                    +{' '}
-                                    {line.selectedSupplements
-                                      .map((s) => s.name[lang])
-                                      .join(', ')}
-                                  </p>
-                                )}
+                                <h3
+                                  dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                                  className="font-display text-sm font-bold text-[#111111]"
+                                >
+                                  {formatOrderItemLine({
+                                    nameFr: line.item.name.fr,
+                                    nameAr: line.item.name.ar,
+                                    size: line.selectedSize,
+                                    supplements: line.selectedSupplements,
+                                    lang,
+                                  })}
+                                </h3>
 
                                 {line.note && (
                                   <p className="mt-1 text-xs italic text-[#D92323]">
