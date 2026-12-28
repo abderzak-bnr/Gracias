@@ -2,19 +2,28 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bike,
+  ChevronDown,
+  ChevronUp,
   Eye,
   Loader2,
   MapPin,
   Phone,
   Printer,
+  RefreshCw,
   ShoppingBag,
   Utensils,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { ThermalReceiptTemplate } from '../../components/admin/ThermalReceiptTemplate';
 import { formatOrderItemLine } from '../../lib/orderFormat';
+import {
+  toAdminOrderPreview,
+  type OfflineQueuedOrder,
+} from '../../lib/offlinePOS';
+import { printOrderTickets } from '../../lib/thermalPrinter';
 import type {
   AdminLanguage,
   AdminOrder,
@@ -31,6 +40,10 @@ interface AdminOrdersProps {
   onAcceptAndPrint: (order: AdminOrder) => Promise<void>;
   onRejectOrder: (orderId: string, reason: string) => Promise<void>;
   onReprintOrder: (order: AdminOrder) => Promise<void>;
+  offlineQueue?: OfflineQueuedOrder[];
+  isOnline?: boolean;
+  isSyncing?: boolean;
+  onManualSync?: () => void;
 }
 
 type FilterStatus = 'pending' | 'accepted' | 'rejected';
@@ -118,6 +131,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   onAcceptAndPrint,
   onRejectOrder,
   onReprintOrder,
+  offlineQueue = [],
+  isOnline = true,
+  isSyncing = false,
+  onManualSync,
 }) => {
   const [activeStatus, setActiveStatus] = useState<FilterStatus>('pending');
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
@@ -127,6 +144,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   );
   const [previewOrder, setPreviewOrder] = useState<AdminOrder | null>(null);
   const [printErrorMsg, setPrintErrorMsg] = useState<string | null>(null);
+  const [isOfflineBannerExpanded, setIsOfflineBannerExpanded] = useState(true);
 
   const counts = useMemo(() => {
     const map: Record<FilterStatus, number> = {
@@ -252,6 +270,142 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
+      )}
+
+      {/* Collapsible Offline Orders Queue Banner */}
+      {offlineQueue.length > 0 && (
+        <section className="rounded-2xl border border-[#D92323]/30 bg-white p-4 shadow-[0_1px_4px_rgba(17,17,17,0.03)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setIsOfflineBannerExpanded((prev) => !prev)}
+              className="flex items-center gap-2.5 text-start"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D92323]/10 text-[#D92323]">
+                <WifiOff className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="font-display text-xs font-extrabold text-[#111111] sm:text-sm">
+                  {lang === 'fr'
+                    ? `${offlineQueue.length} commande(s) hors ligne en attente de synchronisation`
+                    : `${offlineQueue.length} طلب(ات) بدون إنترنت بانتظار المزامنة`}
+                </p>
+                <p className="text-[11px] font-medium text-[#666663]">
+                  {isOnline
+                    ? lang === 'fr'
+                      ? 'Connexion rétablie — prêt à synchroniser.'
+                      : 'تم استرجاع الاتصال — جاهز للمزامنة.'
+                    : lang === 'fr'
+                      ? 'Synchronisation automatique dès retour d’internet.'
+                      : 'ستتم المزامنة تلقائياً فور عودة الإنترنت.'}
+                </p>
+              </div>
+              {isOfflineBannerExpanded ? (
+                <ChevronUp className="h-4 w-4 text-[#666663]" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-[#666663]" />
+              )}
+            </button>
+
+            {onManualSync && (
+              <button
+                type="button"
+                disabled={!isOnline || isSyncing}
+                onClick={onManualSync}
+                className="inline-flex items-center gap-2 rounded-full bg-[#111111] px-4 py-2 text-xs font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {lang === 'fr' ? 'Synchroniser maintenant' : 'مزامنة الآن'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {isOfflineBannerExpanded && (
+            <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-[#EBEBE8] pt-3 md:grid-cols-2">
+              {offlineQueue.map((q) => {
+                const timeStr = new Date(q.created_at).toLocaleTimeString(
+                  'fr-FR',
+                  { hour: '2-digit', minute: '2-digit', hour12: false }
+                );
+                return (
+                  <div
+                    key={q.client_tx_id}
+                    className="flex flex-col justify-between gap-2 rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] p-3"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm font-extrabold text-[#111111]">
+                            {q.offline_order_number}
+                          </span>
+                          <span
+                            dir="ltr"
+                            className="text-[11px] font-semibold text-[#666663] tabular-nums"
+                          >
+                            {timeStr}
+                          </span>
+                        </div>
+                        <span
+                          dir="ltr"
+                          className="rounded-full bg-[#111111] px-2.5 py-0.5 text-[11px] font-bold text-white tabular-nums"
+                        >
+                          {q.total} DA
+                        </span>
+                      </div>
+
+                      <div className="mt-2 space-y-1">
+                        {q.items.map((it, idx) => (
+                          <p
+                            key={`${q.client_tx_id}-${idx}`}
+                            dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                            className="text-xs font-semibold text-[#111111]"
+                          >
+                            {formatOrderItemLine({
+                              nameFr: it.name_fr,
+                              nameAr: it.name_ar,
+                              size: it.size,
+                              supplements: it.supplements,
+                              lang,
+                              qty: it.qty,
+                            })}
+                          </p>
+                        ))}
+                      </div>
+
+                      {q.last_error && (
+                        <p className="mt-1.5 text-[10px] font-semibold text-[#D92323]">
+                          {q.last_error}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleAction(q.client_tx_id, () =>
+                            printOrderTickets(
+                              toAdminOrderPreview(q),
+                              storeSettings
+                            )
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#EBEBE8] bg-white px-3 py-1.5 text-[11px] font-bold text-[#111111] hover:border-[#111111]"
+                      >
+                        <Printer className="h-3 w-3" />
+                        <span>{ORDERS_COPY.reprint[lang]}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Orders List */}

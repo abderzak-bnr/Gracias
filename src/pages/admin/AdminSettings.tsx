@@ -62,6 +62,10 @@ const SETTINGS_COPY = {
     fr: 'Erreur lors de l’enregistrement.',
     ar: 'حدث خطأ أثناء حفظ الإعدادات.',
   },
+  offlineRequired: {
+    fr: 'Connexion requise pour cette action.',
+    ar: 'هذه العملية تتطلب اتصالاً بالإنترنت.',
+  },
   electronCardTitle: {
     fr: 'Imprimante Electron',
     ar: 'الطابعة الحرارية',
@@ -344,6 +348,10 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supabase) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setErrorMsg(SETTINGS_COPY.offlineRequired[lang]);
+      return;
+    }
 
     setIsSaving(true);
     setErrorMsg(null);

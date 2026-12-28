@@ -15,6 +15,13 @@ import {
   X,
 } from 'lucide-react';
 import { formatOrderItemLine } from '../../lib/orderFormat';
+import {
+  enqueueOfflineOrder,
+  isNetworkLikeError,
+  loadOfflineMenuCache,
+  saveOfflineMenuCache,
+  toAdminOrderPreview,
+} from '../../lib/offlinePOS';
 import { supabase } from '../../lib/supabase';
 import { printOrderTickets } from '../../lib/thermalPrinter';
 import type {
@@ -30,6 +37,7 @@ import type {
 interface AdminPOSProps {
   lang: AdminLanguage;
   storeSettings: AdminStoreSettings;
+  onOfflineOrderQueued?: () => void;
 }
 
 interface PosTicketLine {
@@ -86,10 +94,28 @@ const POS_COPY = {
   },
 } as const;
 
-export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
-  const [categories, setCategories] = useState<AdminCategory[]>([]);
-  const [items, setItems] = useState<AdminMenuItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(supabase));
+export const AdminPOS: React.FC<AdminPOSProps> = ({
+  lang,
+  storeSettings,
+  onOfflineOrderQueued,
+}) => {
+  const [categories, setCategories] = useState<AdminCategory[]>(
+    () => loadOfflineMenuCache()?.categories ?? []
+  );
+  const [items, setItems] = useState<AdminMenuItem[]>(
+    () => loadOfflineMenuCache()?.menuItems ?? []
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    if (!supabase) return false;
+    const cached = loadOfflineMenuCache();
+    return !(cached && cached.menuItems.length > 0);
+  });
+  const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [offlineSavedOrderNum, setOfflineSavedOrderNum] = useState<
+    string | null
+  >(null);
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -121,6 +147,11 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
     let isMounted = true;
 
     async function loadMenu() {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (isMounted) setIsLoading(false);
+        return;
+      }
+
       try {
         const [catRes, itemRes] = await Promise.all([
           client
@@ -134,12 +165,26 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
         ]);
 
         if (!isMounted) return;
-        if (!catRes.error && catRes.data) {
-          setCategories(catRes.data as AdminCategory[]);
+        const nextCats =
+          !catRes.error && catRes.data
+            ? (catRes.data as AdminCategory[])
+            : null;
+        const nextItems =
+          !itemRes.error && itemRes.data
+            ? (itemRes.data as AdminMenuItem[])
+            : null;
+
+        if (nextCats) setCategories(nextCats);
+        if (nextItems) setItems(nextItems);
+
+        if (nextCats && nextItems) {
+          saveOfflineMenuCache({
+            categories: nextCats,
+            menuItems: nextItems,
+          });
         }
-        if (!itemRes.error && itemRes.data) {
-          setItems(itemRes.data as AdminMenuItem[]);
-        }
+      } catch {
+        // Keep cached categories/items when offline or unreachable
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -349,9 +394,20 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
     );
   };
 
+  const effectiveSettings = useMemo<AdminStoreSettings>(() => {
+    const cached = loadOfflineMenuCache()?.storeSettings;
+    return storeSettings ?? cached ?? {
+      id: 1,
+      delivery_fee: 0,
+      is_accepting_orders: true,
+      printer_width: '80mm',
+      print_kitchen_copy: false,
+    };
+  }, [storeSettings]);
+
   const subtotal = ticket.reduce((sum, l) => sum + l.lineTotal, 0);
   const deliveryFee =
-    orderType === 'delivery' ? Number(storeSettings.delivery_fee || 0) : 0;
+    orderType === 'delivery' ? Number(effectiveSettings.delivery_fee || 0) : 0;
   const total = subtotal + deliveryFee;
 
   const parsedCash = Number(cashReceived);
@@ -361,12 +417,18 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
       : null;
 
   const handleSubmitOrder = async (shouldPrint: boolean) => {
-    if (!supabase || ticket.length === 0 || isSubmitting) return;
+    if (ticket.length === 0 || isSubmitting) return;
 
     setIsSubmitting(true);
     setErrorMsg(null);
     setPrintErrorMsg(null);
     setSuccessOrderNum(null);
+    setOfflineSavedOrderNum(null);
+
+    const clientTxId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `tx-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
     const snapshotItems: AdminOrderItem[] = ticket.map((l) => ({
       item_id: l.item.id,
@@ -379,51 +441,41 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
       line_total: l.lineTotal,
     }));
 
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error } = await (supabase as any)
-        .from('orders')
-        .insert({
-          source: 'pos',
-          order_type: orderType,
-          table_number:
-            orderType === 'dine_in' ? tableNumber.trim() || null : null,
-          customer_phone:
-            orderType === 'delivery' ? customerPhone.trim() || null : null,
-          delivery_address:
-            orderType === 'delivery' ? deliveryAddress.trim() || null : null,
-          status: 'accepted',
-          items: snapshotItems,
-          subtotal,
-          delivery_fee: deliveryFee,
-          total,
-        })
-        .select('*')
-        .single();
+    const resolvedTable =
+      orderType === 'dine_in' ? tableNumber.trim() || null : null;
+    const resolvedPhone =
+      orderType === 'delivery' ? customerPhone.trim() || null : null;
+    const resolvedAddress =
+      orderType === 'delivery' ? deliveryAddress.trim() || null : null;
 
-      if (error || !data) {
-        setErrorMsg(POS_COPY.submitError[lang]);
-        return;
-      }
+    const runOfflineFailover = async () => {
+      const queued = enqueueOfflineOrder({
+        client_tx_id: clientTxId,
+        order_type: orderType,
+        table_number: resolvedTable,
+        customer_phone: resolvedPhone,
+        delivery_address: resolvedAddress,
+        items: snapshotItems,
+        subtotal,
+        delivery_fee: deliveryFee,
+        total,
+      });
 
-      const savedOrder = data as AdminOrder;
+      onOfflineOrderQueued?.();
 
       if (shouldPrint) {
         try {
-          await printOrderTickets(savedOrder, storeSettings);
-          const printedAt = new Date().toISOString();
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          await (supabase as any)
-            .from('orders')
-            .update({ printed_at: printedAt })
-            .eq('id', savedOrder.id);
+          await printOrderTickets(
+            toAdminOrderPreview(queued),
+            effectiveSettings
+          );
         } catch (printErr) {
           const reason =
             printErr instanceof Error
               ? printErr.message
               : 'Erreur d’impression';
           setPrintErrorMsg(
-            `${savedOrder.order_number} · ${POS_COPY.printErrorPrefix[lang]} ${reason}`
+            `${queued.offline_order_number} · ${POS_COPY.printErrorPrefix[lang]} ${reason}`
           );
         }
       }
@@ -431,10 +483,104 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
       setTicket([]);
       setTableNumber('');
       setCashReceived('');
-      setSuccessOrderNum(savedOrder.order_number);
-      setTimeout(() => setSuccessOrderNum(null), 4000);
-    } catch {
-      setErrorMsg(POS_COPY.submitError[lang]);
+      setOfflineSavedOrderNum(queued.offline_order_number);
+      setTimeout(() => setOfflineSavedOrderNum(null), 5000);
+    };
+
+    try {
+      // Case A: Clearly offline -> immediately queue & print offline ticket
+      if (
+        !supabase ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        await runOfflineFailover();
+        return;
+      }
+
+      // Case B: Online check with 6s timeout -> auto-failover on network/timeout error
+      const controller = new AbortController();
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
+        timeoutId = setTimeout(() => {
+          controller.abort();
+          const err = new Error('Network request timed out');
+          err.name = 'AbortError';
+          reject(err);
+        }, 6000);
+      });
+
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const insertPromise = (supabase as any)
+          .from('orders')
+          .insert({
+            source: 'pos',
+            order_type: orderType,
+            table_number: resolvedTable,
+            customer_phone: resolvedPhone,
+            delivery_address: resolvedAddress,
+            status: 'accepted',
+            client_tx_id: clientTxId,
+            items: snapshotItems,
+            subtotal,
+            delivery_fee: deliveryFee,
+            total,
+          })
+          .select('*')
+          .single()
+          .abortSignal(controller.signal);
+
+        const { data, error } = await Promise.race([
+          insertPromise,
+          timeoutPromise,
+        ]);
+
+        if (error || !data) {
+          if (isNetworkLikeError(error)) {
+            await runOfflineFailover();
+            return;
+          }
+          setErrorMsg(POS_COPY.submitError[lang]);
+          return;
+        }
+
+        const savedOrder = data as AdminOrder;
+
+        if (shouldPrint) {
+          try {
+            await printOrderTickets(savedOrder, effectiveSettings);
+            const printedAt = new Date().toISOString();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            await (supabase as any)
+              .from('orders')
+              .update({ printed_at: printedAt })
+              .eq('id', savedOrder.id);
+          } catch (printErr) {
+            const reason =
+              printErr instanceof Error
+                ? printErr.message
+                : 'Erreur d’impression';
+            setPrintErrorMsg(
+              `${savedOrder.order_number} · ${POS_COPY.printErrorPrefix[lang]} ${reason}`
+            );
+          }
+        }
+
+        setTicket([]);
+        setTableNumber('');
+        setCashReceived('');
+        setSuccessOrderNum(savedOrder.order_number);
+        setTimeout(() => setSuccessOrderNum(null), 4000);
+      } catch (err) {
+        if (isNetworkLikeError(err)) {
+          await runOfflineFailover();
+          return;
+        }
+        setErrorMsg(POS_COPY.submitError[lang]);
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -526,16 +672,22 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
 
                 <div>
                   <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F7F7F5]">
-                    {item.image_url ? (
+                    {item.image_url && !brokenImageIds[item.id] ? (
                       <img
                         src={item.image_url}
                         alt={lang === 'ar' ? item.name_ar : item.name_fr}
                         loading="lazy"
+                        onError={() =>
+                          setBrokenImageIds((prev) => ({
+                            ...prev,
+                            [item.id]: true,
+                          }))
+                        }
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-[11px] font-bold text-[#666663]">
-                        Gracias
+                      <div className="flex h-full w-full items-center justify-center text-[#999994]">
+                        <Utensils className="h-5 w-5" />
                       </div>
                     )}
                     {!item.is_available && (
@@ -821,6 +973,17 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
             </div>
           )}
 
+          {offlineSavedOrderNum && (
+            <div className="flex items-start gap-2 rounded-xl border border-[#D92323]/25 bg-[#D92323]/5 px-3 py-2 text-xs font-bold text-[#111111]">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#D92323]" />
+              <span>
+                {lang === 'fr'
+                  ? `Commande ${offlineSavedOrderNum} enregistrée hors ligne — synchronisation auto dès retour d'internet`
+                  : `تم حفظ الطلب ${offlineSavedOrderNum} بدون إنترنت — ستُزامَن تلقائياً عند عودة الاتصال`}
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -895,11 +1058,17 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
               )}
 
               <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#F7F7F5]">
-                {addon.image_url ? (
+                {addon.image_url && !brokenImageIds[addon.id] ? (
                   <img
                     src={addon.image_url}
                     alt={lang === 'ar' ? addon.name_ar : addon.name_fr}
                     loading="lazy"
+                    onError={() =>
+                      setBrokenImageIds((prev) => ({
+                        ...prev,
+                        [addon.id]: true,
+                      }))
+                    }
                     className={`h-full w-full object-cover object-center ${
                       disabled ? 'grayscale' : ''
                     }`}

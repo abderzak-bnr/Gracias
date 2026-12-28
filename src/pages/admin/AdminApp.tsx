@@ -2,6 +2,14 @@ import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2 } from 'lucide-react';
 import { useAdminOrders } from '../../hooks/useAdminOrders';
+import { useOfflineSync } from '../../hooks/useOfflineSync';
+import {
+  clearOfflineAdminSession,
+  hasLocalSupabaseAuthToken,
+  isNetworkLikeError,
+  loadOfflineAdminSession,
+  saveOfflineAdminSession,
+} from '../../lib/offlinePOS';
 import { supabase } from '../../lib/supabase';
 import type { AdminLanguage, AdminTabId } from '../../types/admin';
 import { AdminLayout } from './AdminLayout';
@@ -24,6 +32,7 @@ export function AdminApp() {
   const [lang, setLang] = useState<AdminLanguage>(loadInitialAdminLang);
   const [activeTab, setActiveTab] = useState<AdminTabId>('orders');
   const [session, setSession] = useState<Session | null>(null);
+  const [offlineEmail, setOfflineEmail] = useState<string | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(() =>
     Boolean(supabase)
   );
@@ -38,7 +47,23 @@ export function AdminApp() {
     acceptAndPrintOrder,
     rejectOrder,
     reprintOrder,
+    refreshOrders,
   } = useAdminOrders();
+
+  const {
+    isOnline,
+    queue,
+    pendingSyncCount,
+    isSyncing,
+    syncedToastCount,
+    dismissSyncedToast,
+    refreshQueue,
+    triggerSync,
+  } = useOfflineSync({
+    onSynced: () => {
+      void refreshOrders();
+    },
+  });
 
   useEffect(() => {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -55,16 +80,73 @@ export function AdminApp() {
     const client = supabase;
     let isMounted = true;
 
-    client.auth.getSession().then(({ data }) => {
-      if (!isMounted) return;
-      setSession(data.session ?? null);
-      setIsCheckingAuth(false);
-    });
+    const tryOfflineFallback = (networkFailure: boolean): boolean => {
+      const savedAdmin = loadOfflineAdminSession();
+      const isElectron =
+        typeof window !== 'undefined' && Boolean(window.graciasPOS?.isElectron);
+      const isCurrentlyOffline =
+        typeof navigator !== 'undefined' && !navigator.onLine;
+
+      if (
+        savedAdmin &&
+        (isCurrentlyOffline || networkFailure) &&
+        (hasLocalSupabaseAuthToken() || isElectron)
+      ) {
+        setOfflineEmail(savedAdmin.email);
+        return true;
+      }
+      return false;
+    };
+
+    client.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!isMounted) return;
+        if (data.session) {
+          setSession(data.session);
+          setOfflineEmail(null);
+          if (data.session.user.email) {
+            saveOfflineAdminSession(data.session.user.email);
+          }
+        } else if (error && isNetworkLikeError(error)) {
+          tryOfflineFallback(true);
+        } else if (!tryOfflineFallback(false)) {
+          setSession(null);
+        }
+        setIsCheckingAuth(false);
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        if (!tryOfflineFallback(isNetworkLikeError(err))) {
+          setSession(null);
+        }
+        setIsCheckingAuth(false);
+      });
 
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
+    } = client.auth.onAuthStateChange((event, nextSession) => {
+      if (!isMounted) return;
+      if (nextSession) {
+        setSession(nextSession);
+        setOfflineEmail(null);
+        if (nextSession.user.email) {
+          saveOfflineAdminSession(nextSession.user.email);
+        }
+        setIsCheckingAuth(false);
+        return;
+      }
+
+      // Only clear offline dashboard access on explicit sign-out while online
+      if (event === 'SIGNED_OUT') {
+        const currentlyOffline =
+          typeof navigator !== 'undefined' && !navigator.onLine;
+        if (!currentlyOffline || !tryOfflineFallback(false)) {
+          setSession(null);
+          setOfflineEmail(null);
+          clearOfflineAdminSession();
+        }
+      }
       setIsCheckingAuth(false);
     });
 
@@ -74,9 +156,73 @@ export function AdminApp() {
     };
   }, []);
 
+  // When online returns while in offline-session fallback, silently re-verify auth
+  useEffect(() => {
+    if (!supabase || !isOnline || session || !offlineEmail) return;
+    const client = supabase;
+    let isMounted = true;
+
+    async function verifyOnReconnect() {
+      try {
+        const { data, error } = await client.auth.getSession();
+        if (!isMounted) return;
+
+        if (error) {
+          if (!isNetworkLikeError(error)) {
+            clearOfflineAdminSession();
+            setOfflineEmail(null);
+            setSession(null);
+          }
+          return;
+        }
+
+        if (data.session) {
+          const userRes = await client.auth.getUser();
+          if (!isMounted) return;
+          if (userRes.error && !isNetworkLikeError(userRes.error)) {
+            clearOfflineAdminSession();
+            setOfflineEmail(null);
+            setSession(null);
+            return;
+          }
+          if (userRes.data.user) {
+            setSession(data.session);
+            setOfflineEmail(null);
+            if (userRes.data.user.email) {
+              saveOfflineAdminSession(userRes.data.user.email);
+            }
+          }
+        } else {
+          // Local session vanished while online -> require login
+          clearOfflineAdminSession();
+          setOfflineEmail(null);
+        }
+      } catch (err) {
+        if (!isMounted) return;
+        if (!isNetworkLikeError(err)) {
+          clearOfflineAdminSession();
+          setOfflineEmail(null);
+          setSession(null);
+        }
+      }
+    }
+
+    void verifyOnReconnect();
+    return () => {
+      isMounted = false;
+    };
+  }, [isOnline, session, offlineEmail]);
+
   const handleLogout = async () => {
+    clearOfflineAdminSession();
+    setOfflineEmail(null);
+    setSession(null);
     if (!supabase) return;
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Offline signOut is still complete locally
+    }
   };
 
   if (isCheckingAuth) {
@@ -87,7 +233,9 @@ export function AdminApp() {
     );
   }
 
-  if (!session) {
+  const isAuthenticated = Boolean(session || offlineEmail);
+
+  if (!isAuthenticated) {
     return <AdminLogin lang={lang} onToggleLang={setLang} />;
   }
 
@@ -98,8 +246,14 @@ export function AdminApp() {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       pendingOrdersCount={pendingCount}
-      userEmail={session.user.email}
+      userEmail={session?.user.email ?? offlineEmail ?? undefined}
       onLogout={handleLogout}
+      isOnline={isOnline}
+      pendingSyncCount={pendingSyncCount}
+      isSyncing={isSyncing}
+      syncedToastCount={syncedToastCount}
+      onDismissSyncedToast={dismissSyncedToast}
+      onManualSync={() => void triggerSync()}
     >
       {activeTab === 'orders' && (
         <AdminOrders
@@ -112,10 +266,18 @@ export function AdminApp() {
           onAcceptAndPrint={acceptAndPrintOrder}
           onRejectOrder={rejectOrder}
           onReprintOrder={reprintOrder}
+          offlineQueue={queue}
+          isOnline={isOnline}
+          isSyncing={isSyncing}
+          onManualSync={() => void triggerSync()}
         />
       )}
       {activeTab === 'pos' && (
-        <AdminPOS lang={lang} storeSettings={storeSettings} />
+        <AdminPOS
+          lang={lang}
+          storeSettings={storeSettings}
+          onOfflineOrderQueued={refreshQueue}
+        />
       )}
       {activeTab === 'menu' && <AdminMenu lang={lang} />}
       {activeTab === 'stats' && <AdminStats lang={lang} />}

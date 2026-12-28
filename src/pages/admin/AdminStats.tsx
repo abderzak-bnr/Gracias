@@ -119,6 +119,10 @@ const STATS_COPY = {
     fr: 'Impossible de réinitialiser les statistiques.',
     ar: 'تعذر تصفير الإحصائيات.',
   },
+  offlineRequired: {
+    fr: 'Connexion requise pour cette action.',
+    ar: 'هذه العملية تتطلب اتصالاً بالإنترنت.',
+  },
 } as const;
 
 function formatCurrency(val: number): string {
@@ -259,6 +263,13 @@ export const AdminStats: React.FC<AdminStatsProps> = ({ lang }) => {
 
   const handleConfirmReset = async () => {
     if (!supabase || !isResetChecked || isResetting) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setResetFeedback({
+        type: 'error',
+        message: STATS_COPY.offlineRequired[lang],
+      });
+      return;
+    }
     setIsResetting(true);
     setResetFeedback(null);
     const nowIso = new Date().toISOString();

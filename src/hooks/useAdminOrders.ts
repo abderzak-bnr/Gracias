@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  loadOfflineMenuCache,
+  updateOfflineStoreSettingsCache,
+} from '../lib/offlinePOS';
 import { supabase } from '../lib/supabase';
 import { printOrderTickets } from '../lib/thermalPrinter';
 import type {
@@ -38,12 +42,17 @@ function playChimeTone(ctx: AudioContext) {
 
 export function useAdminOrders() {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [storeSettings, setStoreSettings] = useState<AdminStoreSettings>({
-    id: 1,
-    delivery_fee: 0,
-    is_accepting_orders: true,
-    printer_width: '80mm',
-    print_kitchen_copy: false,
+  const [storeSettings, setStoreSettings] = useState<AdminStoreSettings>(() => {
+    const cached = loadOfflineMenuCache()?.storeSettings;
+    return (
+      cached ?? {
+        id: 1,
+        delivery_fee: 0,
+        is_accepting_orders: true,
+        printer_width: '80mm',
+        print_kitchen_copy: false,
+      }
+    );
   });
   const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(supabase));
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(false);
@@ -79,6 +88,47 @@ export function useAdminOrders() {
     });
   }, []);
 
+  const fetchOrdersSnapshot = useCallback(async () => {
+    if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      return;
+    }
+    try {
+      const [ordersRes, settingsRes] = await Promise.all([
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any)
+          .from('orders')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(100),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any)
+          .from('store_settings')
+          .select('*')
+          .eq('id', 1)
+          .maybeSingle(),
+      ]);
+
+      if (!ordersRes.error && Array.isArray(ordersRes.data)) {
+        setOrders(ordersRes.data as AdminOrder[]);
+      }
+      if (!settingsRes.error && settingsRes.data) {
+        const nextSettings: AdminStoreSettings = {
+          id: 1,
+          delivery_fee: Number(settingsRes.data.delivery_fee ?? 0),
+          is_accepting_orders: Boolean(settingsRes.data.is_accepting_orders),
+          printer_width:
+            settingsRes.data.printer_width === '58mm' ? '58mm' : '80mm',
+          print_kitchen_copy: Boolean(settingsRes.data.print_kitchen_copy),
+          stats_reset_at: settingsRes.data.stats_reset_at ?? null,
+        };
+        setStoreSettings(nextSettings);
+        updateOfflineStoreSettingsCache(nextSettings);
+      }
+    } catch {
+      // Offline / network error: preserve existing state and cached settings
+    }
+  }, []);
+
   useEffect(() => {
     if (!supabase) return;
     const client = supabase;
@@ -86,36 +136,7 @@ export function useAdminOrders() {
 
     async function loadInitial() {
       try {
-        const [ordersRes, settingsRes] = await Promise.all([
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (client as any)
-            .from('orders')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(100),
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (client as any)
-            .from('store_settings')
-            .select('*')
-            .eq('id', 1)
-            .maybeSingle(),
-        ]);
-
-        if (!isMounted) return;
-
-        if (!ordersRes.error && Array.isArray(ordersRes.data)) {
-          setOrders(ordersRes.data as AdminOrder[]);
-        }
-        if (!settingsRes.error && settingsRes.data) {
-          setStoreSettings({
-            id: 1,
-            delivery_fee: Number(settingsRes.data.delivery_fee ?? 0),
-            is_accepting_orders: Boolean(settingsRes.data.is_accepting_orders),
-            printer_width:
-              settingsRes.data.printer_width === '58mm' ? '58mm' : '80mm',
-            print_kitchen_copy: Boolean(settingsRes.data.print_kitchen_copy),
-          });
-        }
+        await fetchOrdersSnapshot();
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -149,23 +170,31 @@ export function useAdminOrders() {
         { event: 'UPDATE', schema: 'public', table: 'store_settings' },
         (payload) => {
           const next = payload.new as Partial<AdminStoreSettings>;
-          setStoreSettings((prev) => ({
-            ...prev,
-            delivery_fee:
-              next.delivery_fee !== undefined
-                ? Number(next.delivery_fee)
-                : prev.delivery_fee,
-            is_accepting_orders:
-              next.is_accepting_orders ?? prev.is_accepting_orders,
-            printer_width:
-              next.printer_width === '58mm'
-                ? '58mm'
-                : next.printer_width === '80mm'
-                  ? '80mm'
-                  : prev.printer_width,
-            print_kitchen_copy:
-              next.print_kitchen_copy ?? prev.print_kitchen_copy,
-          }));
+          setStoreSettings((prev) => {
+            const updated: AdminStoreSettings = {
+              ...prev,
+              delivery_fee:
+                next.delivery_fee !== undefined
+                  ? Number(next.delivery_fee)
+                  : prev.delivery_fee,
+              is_accepting_orders:
+                next.is_accepting_orders ?? prev.is_accepting_orders,
+              printer_width:
+                next.printer_width === '58mm'
+                  ? '58mm'
+                  : next.printer_width === '80mm'
+                    ? '80mm'
+                    : prev.printer_width,
+              print_kitchen_copy:
+                next.print_kitchen_copy ?? prev.print_kitchen_copy,
+              stats_reset_at:
+                next.stats_reset_at !== undefined
+                  ? next.stats_reset_at
+                  : prev.stats_reset_at,
+            };
+            updateOfflineStoreSettingsCache(updated);
+            return updated;
+          });
         }
       )
       .subscribe();
@@ -174,7 +203,7 @@ export function useAdminOrders() {
       isMounted = false;
       client.removeChannel(channel);
     };
-  }, [triggerChime]);
+  }, [fetchOrdersSnapshot, triggerChime]);
 
   const pendingCount = useMemo(
     () => orders.filter((o) => o.status === 'pending').length,
@@ -259,5 +288,6 @@ export function useAdminOrders() {
     acceptAndPrintOrder,
     rejectOrder,
     reprintOrder,
+    refreshOrders: fetchOrdersSnapshot,
   };
 }

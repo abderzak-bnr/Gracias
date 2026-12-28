@@ -102,6 +102,10 @@ const MENU_COPY = {
     fr: 'Veuillez remplir la catégorie et les noms FR / AR.',
     ar: 'يرجى تحديد القسم وإدخال الاسم بالعربية والفرنسية.',
   },
+  offlineRequired: {
+    fr: 'Connexion requise pour cette action.',
+    ar: 'هذه العملية تتطلب اتصالاً بالإنترنت.',
+  },
 } as const;
 
 function formatKb(kb: number): string {
@@ -274,6 +278,10 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   // Instant Availability Toggle
   const toggleAvailability = async (item: AdminMenuItem) => {
     if (!supabase) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setGlobalError(MENU_COPY.offlineRequired[lang]);
+      return;
+    }
     const nextVal = !item.is_available;
     setGlobalError(null);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -296,6 +304,10 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   // Instant Best Seller Toggle
   const toggleBestSeller = async (item: AdminMenuItem) => {
     if (!supabase) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setGlobalError(MENU_COPY.offlineRequired[lang]);
+      return;
+    }
     const nextVal = !item.is_best_seller;
     const nextOrder = nextVal ? bestSellersSorted.length + 1 : 0;
     setGlobalError(null);
@@ -322,6 +334,10 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   // Reorder Best Seller Up / Down
   const moveBestSeller = async (item: AdminMenuItem, direction: -1 | 1) => {
     if (!supabase) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setGlobalError(MENU_COPY.offlineRequired[lang]);
+      return;
+    }
     const idx = bestSellersSorted.findIndex((i) => i.id === item.id);
     const swapIdx = idx + direction;
     if (idx === -1 || swapIdx < 0 || swapIdx >= bestSellersSorted.length) return;
@@ -414,6 +430,10 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   };
 
   const handleImageFile = async (file: File) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setItemModalError(MENU_COPY.offlineRequired[lang]);
+      return;
+    }
     setIsUploadingImage(true);
     setItemModalError(null);
     try {
@@ -448,6 +468,10 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supabase) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setItemModalError(MENU_COPY.offlineRequired[lang]);
+      return;
+    }
 
     if (!formCategoryId || !formNameFr.trim() || !formNameAr.trim()) {
       setItemModalError(MENU_COPY.requiredFields[lang]);
@@ -528,6 +552,11 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
 
   const handleConfirmDeleteItem = async () => {
     if (!supabase || !deleteTarget) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setGlobalError(MENU_COPY.offlineRequired[lang]);
+      setDeleteTarget(null);
+      return;
+    }
     setIsDeletingItem(true);
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -564,6 +593,10 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supabase) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setCatError(MENU_COPY.offlineRequired[lang]);
+      return;
+    }
     if (!catSlug.trim() || !catNameFr.trim() || !catNameAr.trim()) return;
 
     setIsSavingCat(true);
@@ -608,6 +641,10 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
 
   const handleDeleteCategory = async (cat: AdminCategory) => {
     if (!supabase) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setCatError(MENU_COPY.offlineRequired[lang]);
+      return;
+    }
     const hasItems = items.some((i) => i.category_id === cat.id);
     if (hasItems) {
       setCatError(MENU_COPY.categoryHasItems[lang]);

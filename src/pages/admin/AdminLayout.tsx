@@ -2,11 +2,14 @@ import React, { useState } from 'react';
 import {
   BarChart3,
   Calculator,
+  CheckCircle2,
   ClipboardList,
   LogOut,
   Menu,
+  RefreshCw,
   Settings,
   UtensilsCrossed,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { AdminLanguage, AdminTabId } from '../../types/admin';
@@ -19,6 +22,12 @@ interface AdminLayoutProps {
   pendingOrdersCount?: number;
   userEmail?: string;
   onLogout: () => void;
+  isOnline?: boolean;
+  pendingSyncCount?: number;
+  isSyncing?: boolean;
+  syncedToastCount?: number | null;
+  onDismissSyncedToast?: () => void;
+  onManualSync?: () => void;
   children: React.ReactNode;
 }
 
@@ -62,6 +71,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   pendingOrdersCount = 0,
   userEmail,
   onLogout,
+  isOnline = true,
+  pendingSyncCount = 0,
+  isSyncing = false,
+  syncedToastCount = null,
+  onDismissSyncedToast,
+  onManualSync,
   children,
 }) => {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -240,13 +255,87 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </h1>
           </div>
 
-          <a
-            href="/"
-            className="rounded-full border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-1.5 text-xs font-bold text-[#111111] transition-colors hover:border-[#111111]/30"
-          >
-            {lang === 'fr' ? 'Menu client' : 'قائمة الزبائن'}
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Connectivity & Background Sync Pill */}
+            {!isOnline ? (
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#D92323]/25 bg-[#D92323]/10 px-3 py-1.5 text-[11px] font-bold text-[#D92323]">
+                <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {lang === 'fr'
+                    ? 'Hors ligne — Caisse active'
+                    : 'بدون إنترنت — الكاشير يعمل'}
+                </span>
+                {pendingSyncCount > 0 && (
+                  <span className="rounded-full bg-[#D92323] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                    {pendingSyncCount}{' '}
+                    {lang === 'fr' ? 'en attente' : 'بالانتظار'}
+                  </span>
+                )}
+              </div>
+            ) : pendingSyncCount > 0 ? (
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#111111] px-3 py-1.5 text-[11px] font-bold text-white">
+                <RefreshCw
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    isSyncing ? 'animate-spin' : ''
+                  }`}
+                />
+                <span>
+                  {lang === 'fr'
+                    ? `Synchronisation (${pendingSyncCount})...`
+                    : `جاري المزامنة (${pendingSyncCount})...`}
+                </span>
+                {onManualSync && (
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={onManualSync}
+                    aria-label="Synchroniser"
+                    className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-extrabold hover:bg-white/25 disabled:opacity-50"
+                  >
+                    {lang === 'fr' ? 'Synchroniser' : 'مزامنة'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#EBEBE8] bg-[#F7F7F5] px-3 py-1.5 text-[11px] font-bold text-[#111111]">
+                <span className="h-2 w-2 rounded-full bg-[#16A34A]" />
+                <span>{lang === 'fr' ? 'En ligne' : 'متصل'}</span>
+              </div>
+            )}
+
+            <a
+              href="/"
+              className="rounded-full border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-1.5 text-xs font-bold text-[#111111] transition-colors hover:border-[#111111]/30"
+            >
+              {lang === 'fr' ? 'Menu client' : 'قائمة الزبائن'}
+            </a>
+          </div>
         </header>
+
+        {/* Synced Confirmation Toast */}
+        {syncedToastCount !== null && syncedToastCount > 0 && (
+          <div className="mx-auto mt-4 w-full max-w-6xl px-4 sm:px-6">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#16A34A]/30 bg-white px-4 py-3 text-xs font-bold text-[#111111] shadow-xs">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" />
+                <span>
+                  {lang === 'fr'
+                    ? `${syncedToastCount} commande(s) hors ligne synchronisée(s) avec succès`
+                    : `تمت مزامنة ${syncedToastCount} طلب(ات) مع السحابة بنجاح`}
+                </span>
+              </div>
+              {onDismissSyncedToast && (
+                <button
+                  type="button"
+                  onClick={onDismissSyncedToast}
+                  className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-[#F7F7F5]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
           {children}

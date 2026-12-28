@@ -15,6 +15,16 @@ import {
   type MenuItemRow,
   type StoreSettingsRow,
 } from '../lib/supabase';
+import {
+  loadOfflineMenuCache,
+  saveOfflineMenuCache,
+  updateOfflineStoreSettingsCache,
+} from '../lib/offlinePOS';
+import type {
+  AdminCategory,
+  AdminMenuItem,
+  AdminStoreSettings,
+} from '../types/admin';
 
 const SAVORY_CATEGORIES = new Set(['tacos', 'burgers', 'sandwiches', 'poutines']);
 
@@ -100,7 +110,62 @@ export function useMenuData(): UseMenuDataResult {
     let isMounted = true;
     const client = supabase;
 
+    function applyOfflineCacheFallback(): boolean {
+      const cached = loadOfflineMenuCache();
+      if (!cached || cached.menuItems.length === 0) return false;
+      setCategoryRows(
+        cached.categories.map((c) => ({
+          id: c.id,
+          slug: c.slug,
+          name_fr: c.name_fr,
+          name_ar: c.name_ar,
+          sort_order: c.sort_order,
+        }))
+      );
+      setItemRows(
+        cached.menuItems.map((m) => ({
+          id: m.id,
+          category_id: m.category_id,
+          name_fr: m.name_fr,
+          name_ar: m.name_ar,
+          description_fr: '',
+          description_ar: '',
+          price: Number(m.price),
+          sizes: m.sizes,
+          image_url: m.image_url,
+          is_best_seller: m.is_best_seller,
+          best_seller_order: m.best_seller_order,
+          is_chef_choice: m.is_chef_choice,
+          is_spicy: false,
+          is_supplement: m.is_supplement,
+          is_side: Boolean(m.is_side),
+          chef_note_fr: null,
+          chef_note_ar: null,
+          supplement_ids: null,
+          sort_order: m.sort_order,
+          is_available: m.is_available,
+        }))
+      );
+      setStoreSettings({
+        id: cached.storeSettings.id,
+        delivery_fee: cached.storeSettings.delivery_fee,
+        is_accepting_orders: cached.storeSettings.is_accepting_orders,
+        printer_width: cached.storeSettings.printer_width,
+        print_kitchen_copy: cached.storeSettings.print_kitchen_copy,
+        stats_reset_at: cached.storeSettings.stats_reset_at ?? null,
+      });
+      setUseFallback(false);
+      setError(null);
+      setIsLoading(false);
+      setHasLoaded(true);
+      return true;
+    }
+
     async function fetchInitialMenu() {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (applyOfflineCacheFallback()) return;
+      }
+
       try {
         const [catRes, itemRes, settingsRes] = await Promise.all([
           client
@@ -123,6 +188,7 @@ export function useMenuData(): UseMenuDataResult {
           !itemRes.data ||
           (catRes.data.length === 0 && itemRes.data.length === 0)
         ) {
+          if (applyOfflineCacheFallback()) return;
           setUseFallback(true);
           setError(null);
           setIsLoading(false);
@@ -133,15 +199,65 @@ export function useMenuData(): UseMenuDataResult {
         // Commit categories, items, and loading flags together so no intermediate empty state renders
         setCategoryRows(catRes.data);
         setItemRows(itemRes.data);
-        if (!settingsRes.error && settingsRes.data) {
-          setStoreSettings(settingsRes.data);
+        const liveSettings: StoreSettingsRow | null =
+          !settingsRes.error && settingsRes.data
+            ? (settingsRes.data as StoreSettingsRow)
+            : null;
+        if (liveSettings) {
+          setStoreSettings(liveSettings);
         }
+
+        // Persist offline snapshot for POS / Admin continuity during outages
+        saveOfflineMenuCache({
+          categories: (catRes.data as CategoryRow[]).map(
+            (c): AdminCategory => ({
+              id: c.id,
+              slug: c.slug,
+              name_fr: c.name_fr,
+              name_ar: c.name_ar,
+              sort_order: c.sort_order,
+            })
+          ),
+          menuItems: (itemRes.data as MenuItemRow[]).map(
+            (m): AdminMenuItem => ({
+              id: m.id,
+              category_id: m.category_id,
+              name_fr: m.name_fr,
+              name_ar: m.name_ar,
+              price: Number(m.price),
+              sizes: m.sizes,
+              image_url: m.image_url,
+              is_available: Boolean(m.is_available),
+              is_best_seller: Boolean(m.is_best_seller),
+              best_seller_order: m.best_seller_order ?? null,
+              is_chef_choice: Boolean(m.is_chef_choice),
+              is_supplement: Boolean(m.is_supplement),
+              is_side: Boolean(m.is_side),
+              sort_order: m.sort_order,
+            })
+          ),
+          ...(liveSettings
+            ? {
+                storeSettings: {
+                  id: liveSettings.id,
+                  delivery_fee: Number(liveSettings.delivery_fee ?? 0),
+                  is_accepting_orders: Boolean(liveSettings.is_accepting_orders),
+                  printer_width:
+                    liveSettings.printer_width === '58mm' ? '58mm' : '80mm',
+                  print_kitchen_copy: Boolean(liveSettings.print_kitchen_copy),
+                  stats_reset_at: liveSettings.stats_reset_at ?? null,
+                } satisfies AdminStoreSettings,
+              }
+            : {}),
+        });
+
         setUseFallback(false);
         setError(null);
         setIsLoading(false);
         setHasLoaded(true);
       } catch {
         if (!isMounted) return;
+        if (applyOfflineCacheFallback()) return;
         setUseFallback(true);
         setError(null);
         setIsLoading(false);
@@ -213,7 +329,16 @@ export function useMenuData(): UseMenuDataResult {
             payload.eventType === 'INSERT' ||
             payload.eventType === 'UPDATE'
           ) {
-            setStoreSettings(payload.new as StoreSettingsRow);
+            const next = payload.new as StoreSettingsRow;
+            setStoreSettings(next);
+            updateOfflineStoreSettingsCache({
+              id: next.id,
+              delivery_fee: Number(next.delivery_fee ?? 0),
+              is_accepting_orders: Boolean(next.is_accepting_orders),
+              printer_width: next.printer_width === '58mm' ? '58mm' : '80mm',
+              print_kitchen_copy: Boolean(next.print_kitchen_copy),
+              stats_reset_at: next.stats_reset_at ?? null,
+            });
           }
         }
       )
