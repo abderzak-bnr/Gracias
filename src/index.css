@@ -86,7 +86,9 @@
     margin: 0 auto !important;
     color: #000000 !important;
     background: #FFFFFF !important;
-    font-family: 'IBM Plex Sans Arabic', 'Tahoma', 'Arial', monospace !important;
+    direction: ltr !important;
+    text-align: left !important;
+    font-family: 'Courier New', 'Consolas', 'Arial', monospace !important;
     line-height: 1.35 !important;
   }
 
@@ -105,6 +107,8 @@
     padding: 4mm 1mm 6mm;
     background: #FFFFFF !important;
     color: #000000 !important;
+    direction: ltr !important;
+    text-align: left !important;
   }
 
   #gracias-print-root .center {
@@ -118,6 +122,12 @@
     font-weight: 900;
     letter-spacing: 2px;
     text-align: center;
+  }
+  #gracias-print-root .store-info {
+    text-align: center;
+    font-size: 10px;
+    font-weight: 700;
+    margin-top: 2px;
   }
   #gracias-print-root .order-num {
     font-size: 24px;
@@ -138,6 +148,13 @@
     font-size: 11px;
     font-weight: 700;
   }
+  #gracias-print-root .status-rejected {
+    border: 1.5px solid #000000 !important;
+    padding: 4px 6px;
+    margin: 6px 0;
+    font-size: 11px;
+    font-weight: 800;
+  }
   #gracias-print-root .row {
     display: flex;
     justify-content: space-between;
@@ -149,21 +166,15 @@
     flex: 1;
     font-weight: 700;
   }
-  #gracias-print-root .item-ar {
-    display: block;
-    direction: rtl;
-    unicode-bidi: isolate;
-    font-size: 11px;
-    font-weight: 700;
-  }
   #gracias-print-root .item-price {
     white-space: nowrap;
     font-weight: 800;
   }
-  #gracias-print-root .sup {
-    padding-left: 10px;
+  #gracias-print-root .item-note {
+    margin-top: 2px;
+    padding-left: 8px;
     font-size: 10px;
-    font-weight: 600;
+    font-weight: 700;
   }
   #gracias-print-root .total-row {
     display: flex;
@@ -175,17 +186,12 @@
   #gracias-print-root .kitchen-item {
     font-size: 15px;
     font-weight: 900;
-    margin: 6px 0 2px;
+    margin: 8px 0;
+    line-height: 1.3;
   }
-  #gracias-print-root .kitchen-ar {
-    display: block;
-    direction: rtl;
-    unicode-bidi: isolate;
-    font-size: 14px;
-    font-weight: 800;
-  }
-  #gracias-print-root .kitchen-sup {
-    padding-left: 12px;
+  #gracias-print-root .kitchen-note {
+    margin-top: 2px;
+    padding-left: 10px;
     font-size: 12px;
     font-weight: 700;
   }

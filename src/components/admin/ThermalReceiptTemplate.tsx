@@ -14,14 +14,13 @@ import type {
 interface ThermalReceiptTemplateProps {
   order: AdminOrder | null;
   settings: Pick<AdminStoreSettings, 'printer_width' | 'print_kitchen_copy'>;
-  lang: AdminLanguage;
+  lang?: AdminLanguage;
   onClose: () => void;
 }
 
 export const ThermalReceiptTemplate: React.FC<ThermalReceiptTemplateProps> = ({
   order,
   settings,
-  lang,
   onClose,
 }) => {
   useEffect(() => {
@@ -47,28 +46,24 @@ export const ThermalReceiptTemplate: React.FC<ThermalReceiptTemplateProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        dir="ltr"
+        lang="fr"
         className="w-full max-w-md rounded-3xl border border-[#EBEBE8] bg-[#F7F7F5] p-5 shadow-2xl"
       >
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h2 className="font-display text-base font-extrabold text-[#111111]">
-              {lang === 'fr' ? 'Aperçu du reçu' : 'معاينة الوصل'}
+              Aperçu du reçu
             </h2>
             <p className="text-xs font-medium text-[#666663]">
               {settings.printer_width} ·{' '}
-              {settings.print_kitchen_copy
-                ? lang === 'fr'
-                  ? 'Client + Cuisine'
-                  : 'الزبون + المطبخ'
-                : lang === 'fr'
-                  ? 'Reçu Client'
-                  : 'وصل الزبون'}
+              {settings.print_kitchen_copy ? 'Client + Cuisine' : 'Reçu Client'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close preview"
+            aria-label="Fermer l'aperçu"
             className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#111111] shadow-xs"
           >
             <X className="h-4 w-4" />
@@ -110,7 +105,7 @@ export const ThermalReceiptTemplate: React.FC<ThermalReceiptTemplateProps> = ({
             onClick={onClose}
             className="flex-1 rounded-full border border-[#EBEBE8] bg-white py-2.5 text-xs font-bold text-[#111111]"
           >
-            {lang === 'fr' ? 'Fermer' : 'إغلاق'}
+            Fermer
           </button>
           <button
             type="button"
@@ -118,7 +113,7 @@ export const ThermalReceiptTemplate: React.FC<ThermalReceiptTemplateProps> = ({
             className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-[#111111] py-2.5 text-xs font-bold text-white"
           >
             <Printer className="h-3.5 w-3.5" />
-            {lang === 'fr' ? 'Imprimer' : 'طباعة'}
+            Imprimer
           </button>
         </div>
       </div>
