@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Search, X } from 'lucide-react';
+import { ReceiptText, Search, X } from 'lucide-react';
 import { RESTAURANT_INFO, UI_COPY, type Language } from '../data/menuData';
 
 interface HeaderProps {
@@ -10,6 +10,8 @@ interface HeaderProps {
   onSearchChange: (value: string) => void;
   isSearchOpen: boolean;
   onToggleSearch: () => void;
+  hasOrderHistory?: boolean;
+  onOpenHistory?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -19,6 +21,8 @@ export const Header: React.FC<HeaderProps> = ({
   onSearchChange,
   isSearchOpen,
   onToggleSearch,
+  hasOrderHistory = false,
+  onOpenHistory,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -70,8 +74,20 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </a>
 
-        {/* Right: Search Toggle + Language Switcher */}
+        {/* Right: History Icon (when orders exist) + Search Toggle + Language Switcher */}
         <div className="flex items-center gap-2">
+          {hasOrderHistory && onOpenHistory && (
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              aria-label={lang === 'fr' ? 'Mes commandes' : 'طلباتي السابقة'}
+              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#EBEBE8] bg-white text-[#111111] transition-colors hover:border-[#111111]/30"
+            >
+              <ReceiptText className="h-4 w-4" />
+              <span className="absolute top-1.5 end-1.5 h-1.5 w-1.5 rounded-full bg-[#D92323]" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleSearch}

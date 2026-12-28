@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Minus, Plus } from 'lucide-react';
 import {
   BEST_SELLER_STRIP_IDS,
   MENU_ITEMS,
@@ -13,12 +15,16 @@ interface BestSellersStripProps {
   lang: Language;
   orderItems: OrderLineItem[];
   onSelect: (item: MenuItem) => void;
+  onQuickAdd: (item: MenuItem) => void;
+  onQuickRemove: (item: MenuItem) => void;
 }
 
 export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
   lang,
   orderItems,
   onSelect,
+  onQuickAdd,
+  onQuickRemove,
 }) => {
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
@@ -58,13 +64,6 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
                   : 'border-[#EBEBE8] hover:border-[#111111]/25'
               }`}
             >
-              {/* Red Circular Quantity Badge */}
-              {quantity >= 1 && (
-                <span className="absolute top-2 end-2 z-10 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#D92323] px-1 text-[11px] font-bold tabular-nums text-white shadow-sm ring-2 ring-white">
-                  {quantity}
-                </span>
-              )}
-
               <div>
                 <div className="relative h-24 w-full overflow-hidden rounded-xl bg-[#F7F7F5] shadow-[0_4px_12px_rgba(17,17,17,0.06)]">
                   {!failedImages[item.id] ? (
@@ -91,10 +90,78 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
                 </h3>
               </div>
 
-              <div className="mt-2 flex items-center">
+              {/* Fixed Single-Row Bottom Bar */}
+              <div className="mt-2 flex min-h-[32px] items-center justify-between gap-1.5">
                 <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#111111] px-2.5 py-1 text-[11px] font-bold tracking-tight text-white">
                   {item.price} {RESTAURANT_INFO.currency[lang]}
                 </span>
+
+                <motion.div
+                  layout
+                  transition={{ type: 'spring', stiffness: 500, damping: 34 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`flex h-8 shrink-0 items-center overflow-hidden rounded-full ${
+                    quantity >= 1
+                      ? 'bg-[#111111] text-white shadow-xs'
+                      : 'border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]'
+                  }`}
+                >
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {quantity === 0 ? (
+                      <motion.button
+                        key="add-single"
+                        type="button"
+                        initial={{ opacity: 0, scale: 0.85 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.85 }}
+                        transition={{ duration: 0.12 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onQuickAdd(item);
+                        }}
+                        aria-label={`Add ${item.name[lang]}`}
+                        className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[#111111] hover:text-white active:scale-90"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </motion.button>
+                    ) : (
+                      <motion.div
+                        key="qty-stepper"
+                        initial={{ opacity: 0, scale: 0.9 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.9 }}
+                        transition={{ duration: 0.12 }}
+                        className="flex h-8 items-center gap-0.5 px-1 text-xs font-bold"
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onQuickRemove(item);
+                          }}
+                          aria-label={`Remove one ${item.name[lang]}`}
+                          className="flex h-6 w-6 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 active:scale-90"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span className="min-w-[14px] text-center text-xs font-bold tabular-nums text-white">
+                          {quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onQuickAdd(item);
+                          }}
+                          aria-label={`Add one more ${item.name[lang]}`}
+                          className="flex h-6 w-6 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 active:scale-90"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
               </div>
             </article>
           );

@@ -8,15 +8,48 @@ import {
   type MenuItem,
   type SupplementOption,
 } from './data/menuData';
-import type { OrderLineItem } from './types/order';
+import type {
+  FulfillmentMode,
+  OrderLineItem,
+  OrderRecord,
+} from './types/order';
 import { Header } from './components/Header';
 import { HeroTour } from './components/HeroTour';
 import { CategoryNav } from './components/CategoryNav';
 import { BestSellersStrip } from './components/BestSellersStrip';
 import { MenuCard } from './components/MenuCard';
 import { ItemModal } from './components/ItemModal';
-import { OrderDrawer } from './components/OrderDrawer';
+import { OrderDrawer, type OrderDrawerTab } from './components/OrderDrawer';
+import { OrderReceiptModal } from './components/OrderReceiptModal';
 import { TourVideoModal } from './components/TourVideoModal';
+
+const ORDER_HISTORY_STORAGE_KEY = 'gracias_order_history';
+const ORDER_COUNTER_STORAGE_KEY = 'gracias_order_counter';
+
+function loadOrderHistory(): OrderRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(ORDER_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as OrderRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function generateNextOrderId(): string {
+  try {
+    const current = Number(
+      window.localStorage.getItem(ORDER_COUNTER_STORAGE_KEY) ?? '0'
+    );
+    const next = Number.isFinite(current) && current >= 0 ? current + 1 : 1;
+    window.localStorage.setItem(ORDER_COUNTER_STORAGE_KEY, String(next));
+    return `#GR-${String(next).padStart(3, '0')}`;
+  } catch {
+    return `#GR-${String(Math.floor(100 + Math.random() * 900))}`;
+  }
+}
 
 export function App() {
   const [lang, setLang] = useState<Language>('fr');
@@ -28,7 +61,14 @@ export function App() {
     initialSize?: 'M' | 'L' | 'XL';
   } | null>(null);
   const [orderItems, setOrderItems] = useState<OrderLineItem[]>([]);
+  const [orderHistory, setOrderHistory] =
+    useState<OrderRecord[]>(loadOrderHistory);
   const [isOrderOpen, setIsOrderOpen] = useState(false);
+  const [orderTab, setOrderTab] = useState<OrderDrawerTab>('current');
+  const [receiptModal, setReceiptModal] = useState<{
+    order: OrderRecord;
+    replayAnimation: boolean;
+  } | null>(null);
   const [isTourOpen, setIsTourOpen] = useState(false);
 
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -209,6 +249,71 @@ export function App() {
     setOrderItems([]);
   }, []);
 
+  const handleCheckout = useCallback(
+    (payload: {
+      fulfillment: FulfillmentMode;
+      tableNumber?: string;
+      phone?: string;
+      address?: string;
+      deliveryFee: number;
+    }) => {
+      if (orderItems.length === 0) return;
+
+      const subtotal = orderItems.reduce(
+        (sum, line) => sum + line.unitTotal * line.quantity,
+        0
+      );
+      const now = new Date();
+      const timestamp = now.toLocaleString(lang === 'ar' ? 'ar-DZ' : 'fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      const newOrder: OrderRecord = {
+        id: generateNextOrderId(),
+        timestamp,
+        items: orderItems,
+        subtotal,
+        deliveryFee: payload.deliveryFee,
+        total: subtotal + payload.deliveryFee,
+        fulfillment: payload.fulfillment,
+        tableNumber: payload.tableNumber || undefined,
+        phone: payload.phone || undefined,
+        address: payload.address || undefined,
+      };
+
+      setOrderHistory((prev) => {
+        const nextHistory = [newOrder, ...prev];
+        try {
+          window.localStorage.setItem(
+            ORDER_HISTORY_STORAGE_KEY,
+            JSON.stringify(nextHistory)
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+        return nextHistory;
+      });
+
+      setOrderItems([]);
+      setIsOrderOpen(false);
+      setReceiptModal({ order: newOrder, replayAnimation: true });
+    },
+    [orderItems, lang]
+  );
+
+  const handleViewReceipt = useCallback((order: OrderRecord) => {
+    setIsOrderOpen(false);
+    setReceiptModal({ order, replayAnimation: false });
+  }, []);
+
+  const handleReorder = useCallback((order: OrderRecord) => {
+    setOrderItems(order.items);
+    setOrderTab('current');
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#F7F7F5] text-[#111111] pb-28">
       <Header
@@ -222,6 +327,11 @@ export function App() {
             if (prev) setSearchQuery('');
             return !prev;
           });
+        }}
+        hasOrderHistory={orderHistory.length > 0}
+        onOpenHistory={() => {
+          setOrderTab('history');
+          setIsOrderOpen(true);
         }}
       />
 
@@ -245,6 +355,8 @@ export function App() {
           lang={lang}
           orderItems={orderItems}
           onSelect={(item) => setModalSelection({ item })}
+          onQuickAdd={(item) => handleQuickAdd(item)}
+          onQuickRemove={(item) => handleQuickRemove(item)}
         />
       )}
 
@@ -328,12 +440,29 @@ export function App() {
 
       <OrderDrawer
         items={orderItems}
+        orderHistory={orderHistory}
         lang={lang}
         isOpen={isOrderOpen}
-        onOpen={() => setIsOrderOpen(true)}
+        activeTab={orderTab}
+        onTabChange={setOrderTab}
+        onOpen={() => {
+          setOrderTab('current');
+          setIsOrderOpen(true);
+        }}
         onClose={() => setIsOrderOpen(false)}
         onUpdateQuantity={handleUpdateQuantity}
         onClear={handleClearOrder}
+        onCheckout={handleCheckout}
+        onViewReceipt={handleViewReceipt}
+        onReorder={handleReorder}
+      />
+
+      <OrderReceiptModal
+        order={receiptModal?.order ?? null}
+        lang={lang}
+        isOpen={Boolean(receiptModal)}
+        onClose={() => setReceiptModal(null)}
+        replayAnimation={receiptModal?.replayAnimation ?? true}
       />
 
       <TourVideoModal
