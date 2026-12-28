@@ -51,11 +51,11 @@ export const Header: React.FC<HeaderProps> = ({
           className="flex min-w-0 items-center gap-2.5 focus:outline-none sm:gap-3"
           aria-label="Gracias Home"
         >
-          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#D92323] shadow-xs">
+          <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#D92323] shadow-xs">
             <img
-              src="/logo.png"
+              src="/logo.png?v=2"
               alt="Gracias Logo"
-              className="h-full w-full object-cover"
+              className="h-full w-full object-cover object-center"
             />
           </div>
 
