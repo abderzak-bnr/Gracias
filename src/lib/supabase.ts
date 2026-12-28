@@ -46,6 +46,7 @@ export interface StoreSettingsRow {
   is_accepting_orders: boolean;
   printer_width?: '80mm' | '58mm';
   print_kitchen_copy?: boolean;
+  stats_reset_at?: string | null;
   updated_at?: string;
 }
 

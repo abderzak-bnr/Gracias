@@ -79,5 +79,6 @@ export interface AdminStoreSettings {
   is_accepting_orders: boolean;
   printer_width: PrinterWidth;
   print_kitchen_copy: boolean;
+  stats_reset_at?: string | null;
   updated_at?: string;
 }
