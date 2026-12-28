@@ -66,7 +66,9 @@ const POS_COPY = {
   validatePrint: { fr: 'Valider & Imprimer', ar: 'تأكيد وطباعة' },
   validateNoPrint: { fr: 'Valider sans imprimer', ar: 'تأكيد بدون طباعة' },
   sizeLabel: { fr: 'Taille', ar: 'الحجم' },
-  supplementsLabel: { fr: 'Suppléments', ar: 'إضافات' },
+  extrasInsideLabel: { fr: 'Extra dedans ?', ar: 'إضافة داخل الوجبة؟' },
+  sidesOutsideLabel: { fr: 'Accompagnement ?', ar: 'مرافق خارجي؟' },
+  currencyShort: { fr: 'DA', ar: 'دج' },
   addToTicket: { fr: 'Ajouter au ticket', ar: 'إضافة للطلب' },
   cancel: { fr: 'Annuler', ar: 'إلغاء' },
   orderCreated: {
@@ -93,9 +95,15 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [cashReceived, setCashReceived] = useState('');
 
+  const [selectedSizeByItemId, setSelectedSizeByItemId] = useState<
+    Record<string, 'M' | 'L' | 'XL'>
+  >({});
+
   const [customizeItem, setCustomizeItem] = useState<AdminMenuItem | null>(null);
   const [modalSize, setModalSize] = useState<'M' | 'L' | 'XL' | null>(null);
+  const [modalQty, setModalQty] = useState(1);
   const [modalSupIds, setModalSupIds] = useState<string[]>([]);
+  const [modalSideIds, setModalSideIds] = useState<string[]>([]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -175,16 +183,25 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
     [categories, items]
   );
 
-  const availableSupplements = useMemo<AdminOrderSupplement[]>(
+  const insideExtras = useMemo(
     () =>
       items
-        .filter((i) => i.is_supplement && !i.is_side && i.is_available)
-        .map((i) => ({
-          id: i.id,
-          name_fr: i.name_fr,
-          name_ar: i.name_ar,
-          price: Number(i.price),
-        })),
+        .filter((i) => i.is_supplement && !i.is_side)
+        .sort((a, b) => {
+          if (a.is_available !== b.is_available) return a.is_available ? -1 : 1;
+          return (a.sort_order ?? 0) - (b.sort_order ?? 0);
+        }),
+    [items]
+  );
+
+  const outsideSides = useMemo(
+    () =>
+      items
+        .filter((i) => !i.is_supplement && Boolean(i.is_side))
+        .sort((a, b) => {
+          if (a.is_available !== b.is_available) return a.is_available ? -1 : 1;
+          return (a.sort_order ?? 0) - (b.sort_order ?? 0);
+        }),
     [items]
   );
 
@@ -203,10 +220,28 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
     });
   }, [items, activeCategoryId, searchQuery]);
 
+  const getDefaultSizeForItem = (
+    item: AdminMenuItem
+  ): 'M' | 'L' | 'XL' | null => {
+    if (!item.sizes || item.sizes.length === 0) return null;
+    const lSize = item.sizes.find((s) => s.label.toUpperCase() === 'L');
+    return (lSize ?? item.sizes[0]).label;
+  };
+
+  const getActiveSize = (item: AdminMenuItem): 'M' | 'L' | 'XL' | null => {
+    if (!item.sizes || item.sizes.length === 0) return null;
+    const chosen = selectedSizeByItemId[item.id];
+    if (chosen && item.sizes.some((s) => s.label === chosen)) {
+      return chosen;
+    }
+    return getDefaultSizeForItem(item);
+  };
+
   const addLineToTicket = (
     item: AdminMenuItem,
     size: 'M' | 'L' | 'XL' | null,
-    supplements: AdminOrderSupplement[]
+    supplements: AdminOrderSupplement[],
+    qtyToAdd = 1
   ) => {
     const basePrice =
       item.sizes?.find((s) => s.label === size)?.price ?? Number(item.price);
@@ -226,8 +261,8 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
           l.lineKey === lineKey
             ? {
                 ...l,
-                qty: l.qty + 1,
-                lineTotal: (l.qty + 1) * unitTotal,
+                qty: l.qty + qtyToAdd,
+                lineTotal: (l.qty + qtyToAdd) * unitTotal,
               }
             : l
         );
@@ -238,10 +273,10 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
           lineKey,
           item,
           size,
-          qty: 1,
+          qty: qtyToAdd,
           unitPrice,
           supplements,
-          lineTotal: unitTotal,
+          lineTotal: qtyToAdd * unitTotal,
         },
       ];
     });
@@ -254,26 +289,40 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
 
   const handleQuickAddClick = (item: AdminMenuItem) => {
     if (!item.is_available) return;
-    if (item.sizes && item.sizes.length > 0) {
-      openCustomizeModal(item);
-      return;
-    }
-    addLineToTicket(item, null, []);
+    addLineToTicket(item, getActiveSize(item), [], 1);
   };
 
   const openCustomizeModal = (item: AdminMenuItem) => {
     if (!item.is_available) return;
-    setModalSize(item.sizes?.[0]?.label ?? null);
+    setModalSize(getActiveSize(item));
+    setModalQty(1);
     setModalSupIds([]);
+    setModalSideIds([]);
     setCustomizeItem(item);
   };
 
   const handleConfirmCustomize = () => {
     if (!customizeItem) return;
-    const chosenSups = availableSupplements.filter((s) =>
-      modalSupIds.includes(s.id)
-    );
-    addLineToTicket(customizeItem, modalSize, chosenSups);
+    const chosenExtras: AdminOrderSupplement[] = insideExtras
+      .filter((e) => e.is_available && modalSupIds.includes(e.id))
+      .map((e) => ({
+        id: e.id,
+        name_fr: e.name_fr,
+        name_ar: e.name_ar,
+        price: Number(e.price),
+      }));
+
+    addLineToTicket(customizeItem, modalSize, chosenExtras, modalQty);
+
+    if (!customizeItem.is_side) {
+      const chosenSides = outsideSides.filter(
+        (s) => s.is_available && modalSideIds.includes(s.id)
+      );
+      chosenSides.forEach((side) => {
+        addLineToTicket(side, getDefaultSizeForItem(side), [], 1);
+      });
+    }
+
     setCustomizeItem(null);
   };
 
@@ -433,7 +482,12 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
             const qtyInTicket = ticket
               .filter((l) => l.item.id === item.id)
               .reduce((sum, l) => sum + l.qty, 0);
-            const displayPrice = item.sizes?.[0]?.price ?? Number(item.price);
+            const hasSizes = Boolean(item.sizes && item.sizes.length > 0);
+            const activeSize = getActiveSize(item);
+            const displayPrice = hasSizes
+              ? (item.sizes!.find((s) => s.label === activeSize)?.price ??
+                item.sizes![0].price)
+              : Number(item.price);
 
             return (
               <div
@@ -477,6 +531,36 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
                   <p className="mt-2 truncate font-display text-xs font-bold text-[#111111] sm:text-sm">
                     {lang === 'ar' ? item.name_ar : item.name_fr}
                   </p>
+
+                  {hasSizes && (
+                    <div className="mt-2 flex items-center gap-1">
+                      {item.sizes!.map((s) => {
+                        const isSelected = activeSize === s.label;
+                        return (
+                          <button
+                            key={s.label}
+                            type="button"
+                            disabled={!item.is_available}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!item.is_available) return;
+                              setSelectedSizeByItemId((prev) => ({
+                                ...prev,
+                                [item.id]: s.label,
+                              }));
+                            }}
+                            className={`h-[30px] flex-1 rounded-lg border text-[11px] font-extrabold transition-colors ${
+                              isSelected
+                                ? 'border-[#111111] bg-[#111111] text-white'
+                                : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]/40'
+                            } disabled:cursor-not-allowed`}
+                          >
+                            {s.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-2 flex items-center justify-between gap-1">
@@ -734,110 +818,214 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
         </div>
       </aside>
 
-      {/* Size & Supplements Customize Modal */}
-      {customizeItem && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111111]/55 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setCustomizeItem(null)}
-        >
+      {/* Size & Visual Add-Ons Customize Modal */}
+      {customizeItem && (() => {
+        const selectedSizePrice =
+          customizeItem.sizes?.find((s) => s.label === modalSize)?.price ??
+          Number(customizeItem.price);
+        const extrasTotal = insideExtras
+          .filter((e) => e.is_available && modalSupIds.includes(e.id))
+          .reduce((sum, e) => sum + Number(e.price), 0);
+        const sidesTotal = !customizeItem.is_side
+          ? outsideSides
+              .filter((s) => s.is_available && modalSideIds.includes(s.id))
+              .reduce((sum, s) => sum + Number(s.price), 0)
+          : 0;
+        const modalGrandTotal =
+          (selectedSizePrice + extrasTotal) * modalQty + sidesTotal;
+
+        const renderAddOnTile = (
+          addon: AdminMenuItem,
+          isSelected: boolean,
+          onToggle: () => void
+        ) => {
+          const disabled = !addon.is_available;
+          return (
+            <button
+              key={addon.id}
+              type="button"
+              disabled={disabled}
+              onClick={onToggle}
+              className={`relative flex flex-col rounded-xl border p-1.5 text-center transition-all ${
+                disabled
+                  ? 'cursor-not-allowed border-[#EBEBE8] bg-white opacity-50'
+                  : isSelected
+                    ? 'border-[#111111] bg-white ring-1 ring-[#111111]'
+                    : 'border-[#EBEBE8] bg-white hover:border-[#111111]/40'
+              }`}
+            >
+              {isSelected && !disabled && (
+                <span className="absolute top-1.5 end-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-[#111111] text-white shadow-xs">
+                  <Check className="h-3 w-3" />
+                </span>
+              )}
+
+              <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#F7F7F5]">
+                {addon.image_url ? (
+                  <img
+                    src={addon.image_url}
+                    alt={lang === 'ar' ? addon.name_ar : addon.name_fr}
+                    loading="lazy"
+                    className={`h-full w-full object-cover object-center ${
+                      disabled ? 'grayscale' : ''
+                    }`}
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-[#999994]">
+                    <Utensils className="h-5 w-5" />
+                  </div>
+                )}
+
+                {disabled && (
+                  <span className="absolute inset-x-1 bottom-1 rounded-full bg-[#111111]/90 py-0.5 text-[9px] font-bold text-white">
+                    {POS_COPY.soldOut[lang]}
+                  </span>
+                )}
+              </div>
+
+              <p className="mt-1.5 truncate text-[11px] font-semibold text-[#111111]">
+                {lang === 'ar' ? addon.name_ar : addon.name_fr}
+              </p>
+              <p className="mt-0.5 text-[10px] font-bold text-[#666663]">
+                <span dir="ltr">+{addon.price}</span> {POS_COPY.currencyShort[lang]}
+              </p>
+            </button>
+          );
+        };
+
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl border border-[#EBEBE8] bg-white p-5 shadow-2xl"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#111111]/55 p-4 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setCustomizeItem(null)}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-extrabold text-[#111111]">
-                {lang === 'ar' ? customizeItem.name_ar : customizeItem.name_fr}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setCustomizeItem(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F7F5] text-[#111111]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {customizeItem.sizes && customizeItem.sizes.length > 0 && (
-              <div className="mt-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#111111]">
-                  {POS_COPY.sizeLabel[lang]}
-                </p>
-                <div className="mt-2 grid grid-cols-3 gap-2">
-                  {customizeItem.sizes.map((s) => (
-                    <button
-                      key={s.label}
-                      type="button"
-                      onClick={() => setModalSize(s.label)}
-                      className={`rounded-xl border py-2 text-xs font-bold transition-colors ${
-                        modalSize === s.label
-                          ? 'border-[#111111] bg-[#111111] text-white'
-                          : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111]'
-                      }`}
-                    >
-                      {s.label} · {s.price} DA
-                    </button>
-                  ))}
-                </div>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-[#EBEBE8] bg-white shadow-2xl"
+            >
+              {/* Modal Header */}
+              <div className="flex items-center justify-between border-b border-[#EBEBE8] px-5 py-4">
+                <h3 className="font-display text-base font-extrabold text-[#111111]">
+                  {lang === 'ar' ? customizeItem.name_ar : customizeItem.name_fr}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setCustomizeItem(null)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F7F5] text-[#111111]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-            )}
 
-            {availableSupplements.length > 0 && (
-              <div className="mt-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#111111]">
-                  {POS_COPY.supplementsLabel[lang]}
-                </p>
-                <div className="mt-2 max-h-44 space-y-1.5 overflow-y-auto">
-                  {availableSupplements.map((sup) => {
-                    const checked = modalSupIds.includes(sup.id);
-                    return (
-                      <button
-                        key={sup.id}
-                        type="button"
-                        onClick={() =>
-                          setModalSupIds((prev) =>
-                            prev.includes(sup.id)
-                              ? prev.filter((id) => id !== sup.id)
-                              : [...prev, sup.id]
-                          )
-                        }
-                        className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
-                          checked
-                            ? 'border-[#111111] bg-[#111111] text-white'
-                            : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111]'
-                        }`}
-                      >
-                        <span>
-                          {lang === 'ar' ? sup.name_ar : sup.name_fr}
-                        </span>
-                        <span>+{sup.price} DA</span>
-                      </button>
-                    );
-                  })}
-                </div>
+              {/* Scrollable Body */}
+              <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+                {customizeItem.sizes && customizeItem.sizes.length > 0 && (
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#111111]">
+                      {POS_COPY.sizeLabel[lang]}
+                    </p>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      {customizeItem.sizes.map((s) => (
+                        <button
+                          key={s.label}
+                          type="button"
+                          onClick={() => setModalSize(s.label)}
+                          className={`rounded-xl border py-2 text-xs font-bold transition-colors ${
+                            modalSize === s.label
+                              ? 'border-[#111111] bg-[#111111] text-white'
+                              : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111]'
+                          }`}
+                        >
+                          {s.label} · {s.price} DA
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Section 1: Inside Extras */}
+                {insideExtras.length > 0 && (
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#111111]">
+                      {POS_COPY.extrasInsideLabel[lang]}
+                    </p>
+                    <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+                      {insideExtras.map((extra) =>
+                        renderAddOnTile(
+                          extra,
+                          modalSupIds.includes(extra.id),
+                          () =>
+                            setModalSupIds((prev) =>
+                              prev.includes(extra.id)
+                                ? prev.filter((id) => id !== extra.id)
+                                : [...prev, extra.id]
+                            )
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Section 2: Outside Sides (only when customizing a non-side item) */}
+                {!customizeItem.is_side && outsideSides.length > 0 && (
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#111111]">
+                      {POS_COPY.sidesOutsideLabel[lang]}
+                    </p>
+                    <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+                      {outsideSides.map((side) =>
+                        renderAddOnTile(
+                          side,
+                          modalSideIds.includes(side.id),
+                          () =>
+                            setModalSideIds((prev) =>
+                              prev.includes(side.id)
+                                ? prev.filter((id) => id !== side.id)
+                                : [...prev, side.id]
+                            )
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
 
-            <div className="mt-5 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCustomizeItem(null)}
-                className="flex-1 rounded-full border border-[#EBEBE8] py-2.5 text-xs font-bold text-[#111111]"
-              >
-                {POS_COPY.cancel[lang]}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmCustomize}
-                className="flex-1 rounded-full bg-[#111111] py-2.5 text-xs font-bold text-white"
-              >
-                {POS_COPY.addToTicket[lang]}
-              </button>
+              {/* Sticky Bottom Bar */}
+              <div className="flex items-center gap-3 border-t border-[#EBEBE8] bg-white px-5 py-3.5">
+                <div className="flex items-center gap-1 rounded-full border border-[#EBEBE8] bg-[#F7F7F5] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setModalQty((q) => Math.max(1, q - 1))}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#111111] shadow-xs"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="min-w-[22px] text-center text-xs font-extrabold tabular-nums">
+                    {modalQty}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setModalQty((q) => q + 1)}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#111111] shadow-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleConfirmCustomize}
+                  className="flex-1 rounded-full bg-[#111111] py-3 text-xs font-bold text-white transition-transform active:scale-[0.98]"
+                >
+                  {POS_COPY.addToTicket[lang]} — {modalGrandTotal}{' '}
+                  {POS_COPY.currencyShort[lang]}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
