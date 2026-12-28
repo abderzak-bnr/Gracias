@@ -40,9 +40,11 @@ export interface MenuItemRow {
 }
 
 export interface StoreSettingsRow {
-  id: string;
+  id: number;
   delivery_fee: number;
   is_accepting_orders: boolean;
+  printer_width?: '80mm' | '58mm';
+  print_kitchen_copy?: boolean;
   updated_at?: string;
 }
 

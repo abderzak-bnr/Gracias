@@ -1,0 +1,383 @@
+import type {
+  AdminOrder,
+  AdminStoreSettings,
+  PrinterWidth,
+} from '../types/admin';
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatReceiptDate(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function getFulfillmentLabel(order: AdminOrder): string {
+  if (order.order_type === 'dine_in') {
+    return order.table_number
+      ? `SUR PLACE — TABLE ${escapeHtml(order.table_number)}`
+      : 'SUR PLACE';
+  }
+  if (order.order_type === 'delivery') {
+    return 'LIVRAISON';
+  }
+  return 'COMPTOIR';
+}
+
+function getThermalBaseCss(paperWidth: PrinterWidth): string {
+  const safeWidth = paperWidth === '58mm' ? '48mm' : '72mm';
+  const fontSize = paperWidth === '58mm' ? '11px' : '12px';
+
+  return `
+    @page {
+      size: ${paperWidth} auto;
+      margin: 0;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: ${safeWidth};
+      background: #FFFFFF;
+      color: #000000;
+      font-family: 'IBM Plex Sans Arabic', 'Tahoma', 'Arial', monospace;
+      font-size: ${fontSize};
+      line-height: 1.35;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .ticket {
+      width: ${safeWidth};
+      padding: 4mm 1mm 6mm;
+      background: #FFFFFF;
+      color: #000000;
+    }
+    .center { text-align: center; }
+    .bold { font-weight: 800; }
+    .brand {
+      font-size: 18px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      text-align: center;
+    }
+    .order-num {
+      font-size: 24px;
+      font-weight: 900;
+      text-align: center;
+      margin: 4px 0;
+      letter-spacing: 1px;
+    }
+    .divider {
+      border-top: 1px dashed #000000;
+      margin: 6px 0;
+    }
+    .divider-solid {
+      border-top: 2px solid #000000;
+      margin: 6px 0;
+    }
+    .meta {
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 6px;
+      margin: 4px 0;
+    }
+    .item-name {
+      flex: 1;
+      font-weight: 700;
+    }
+    .item-ar {
+      display: block;
+      direction: rtl;
+      unicode-bidi: isolate;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .item-price {
+      white-space: nowrap;
+      font-weight: 800;
+    }
+    .sup {
+      padding-left: 10px;
+      font-size: 10px;
+      font-weight: 600;
+    }
+    .total-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 15px;
+      font-weight: 900;
+      margin: 6px 0;
+    }
+    .kitchen-item {
+      font-size: 15px;
+      font-weight: 900;
+      margin: 6px 0 2px;
+    }
+    .kitchen-ar {
+      display: block;
+      direction: rtl;
+      unicode-bidi: isolate;
+      font-size: 14px;
+      font-weight: 800;
+    }
+    .kitchen-sup {
+      padding-left: 12px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .footer {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      margin-top: 8px;
+    }
+    .page-break {
+      page-break-before: always;
+      break-before: page;
+    }
+  `;
+}
+
+export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
+  const itemsHtml = order.items
+    .map((item) => {
+      const sizeStr = item.size ? ` (${escapeHtml(item.size)})` : '';
+      const supsHtml =
+        item.supplements && item.supplements.length > 0
+          ? item.supplements
+              .map(
+                (s) =>
+                  `<div class="sup">+ ${escapeHtml(s.name_fr)} (${s.price} DA)</div>`
+              )
+              .join('')
+          : '';
+
+      return `
+        <div>
+          <div class="row">
+            <div class="item-name">
+              ${item.qty}x ${escapeHtml(item.name_fr)}${sizeStr}
+              ${item.name_ar ? `<span class="item-ar" dir="rtl">${escapeHtml(item.name_ar)}</span>` : ''}
+            </div>
+            <div class="item-price">${item.line_total} DA</div>
+          </div>
+          ${supsHtml}
+        </div>
+      `;
+    })
+    .join('');
+
+  const deliveryBlock =
+    order.order_type === 'delivery'
+      ? `
+        ${order.customer_phone ? `<div class="meta">TEL: ${escapeHtml(order.customer_phone)}</div>` : ''}
+        ${order.delivery_address ? `<div class="meta">ADR: ${escapeHtml(order.delivery_address)}</div>` : ''}
+      `
+      : '';
+
+  const deliveryFeeRow =
+    order.delivery_fee > 0
+      ? `
+        <div class="row">
+          <span>Sous-total</span>
+          <span>${order.subtotal} DA</span>
+        </div>
+        <div class="row">
+          <span>Livraison</span>
+          <span>${order.delivery_fee} DA</span>
+        </div>
+      `
+      : '';
+
+  return `
+    <div class="ticket">
+      <div class="brand">GRACIAS</div>
+      <div class="center meta">Reçu Client</div>
+      <div class="divider-solid"></div>
+      <div class="order-num">${escapeHtml(order.order_number)}</div>
+      <div class="center meta">${getFulfillmentLabel(order)}</div>
+      <div class="center meta">${formatReceiptDate(order.created_at)}</div>
+      ${deliveryBlock}
+      <div class="divider"></div>
+      ${itemsHtml}
+      <div class="divider"></div>
+      ${deliveryFeeRow}
+      <div class="total-row">
+        <span>TOTAL</span>
+        <span>${order.total} DA</span>
+      </div>
+      <div class="divider"></div>
+      <div class="footer">
+        <div>Merci pour votre visite !</div>
+        <div dir="rtl">شكراً لزيارتكم — Gracias</div>
+      </div>
+    </div>
+  `;
+}
+
+export function buildKitchenTicketBodyHtml(order: AdminOrder): string {
+  const itemsHtml = order.items
+    .map((item) => {
+      const sizeStr = item.size ? ` [${escapeHtml(item.size)}]` : '';
+      const supsHtml =
+        item.supplements && item.supplements.length > 0
+          ? item.supplements
+              .map(
+                (s) => `<div class="kitchen-sup">+ ${escapeHtml(s.name_fr)}</div>`
+              )
+              .join('')
+          : '';
+
+      return `
+        <div>
+          <div class="kitchen-item">
+            ${item.qty}x ${escapeHtml(item.name_fr)}${sizeStr}
+            ${item.name_ar ? `<span class="kitchen-ar" dir="rtl">${escapeHtml(item.name_ar)}</span>` : ''}
+          </div>
+          ${supsHtml}
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="ticket">
+      <div class="center meta bold">*** BON CUISINE ***</div>
+      <div class="order-num">${escapeHtml(order.order_number)}</div>
+      <div class="center meta bold">${getFulfillmentLabel(order)}</div>
+      <div class="center meta">${formatReceiptDate(order.created_at)}</div>
+      <div class="divider-solid"></div>
+      ${itemsHtml}
+      <div class="divider-solid"></div>
+    </div>
+  `;
+}
+
+export function buildThermalDocumentHtml(
+  order: AdminOrder,
+  settings: Pick<AdminStoreSettings, 'printer_width' | 'print_kitchen_copy'>
+): string {
+  const paperWidth: PrinterWidth =
+    settings.printer_width === '58mm' ? '58mm' : '80mm';
+  const customerHtml = buildCustomerReceiptBodyHtml(order);
+  const kitchenHtml = settings.print_kitchen_copy
+    ? `<div class="page-break"></div>${buildKitchenTicketBodyHtml(order)}`
+    : '';
+
+  return `<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>${escapeHtml(order.order_number)}</title>
+    <style>${getThermalBaseCss(paperWidth)}</style>
+  </head>
+  <body>
+    ${customerHtml}
+    ${kitchenHtml}
+  </body>
+</html>`;
+}
+
+interface ElectronGraciasPOS {
+  printThermal?: (payload: {
+    html: string;
+    customerHtml: string;
+    kitchenHtml: string | null;
+    paperWidth: PrinterWidth;
+    printKitchenCopy: boolean;
+    orderNumber: string;
+  }) => Promise<void> | void;
+}
+
+export async function printOrderTickets(
+  order: AdminOrder,
+  settings: Pick<AdminStoreSettings, 'printer_width' | 'print_kitchen_copy'>
+): Promise<void> {
+  const paperWidth: PrinterWidth =
+    settings.printer_width === '58mm' ? '58mm' : '80mm';
+  const fullHtml = buildThermalDocumentHtml(order, {
+    printer_width: paperWidth,
+    print_kitchen_copy: settings.print_kitchen_copy,
+  });
+
+  const bridge = (
+    window as unknown as { graciasPOS?: ElectronGraciasPOS }
+  ).graciasPOS;
+
+  if (bridge?.printThermal) {
+    const css = getThermalBaseCss(paperWidth);
+    const wrap = (body: string) =>
+      `<!doctype html><html><head><meta charset="UTF-8"><style>${css}</style></head><body>${body}</body></html>`;
+
+    await bridge.printThermal({
+      html: fullHtml,
+      customerHtml: wrap(buildCustomerReceiptBodyHtml(order)),
+      kitchenHtml: settings.print_kitchen_copy
+        ? wrap(buildKitchenTicketBodyHtml(order))
+        : null,
+      paperWidth,
+      printKitchenCopy: settings.print_kitchen_copy,
+      orderNumber: order.order_number,
+    });
+    return;
+  }
+
+  // Web browser fallback: isolated hidden iframe print
+  if (typeof document === 'undefined') return;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow?.document;
+  if (!doc) {
+    document.body.removeChild(iframe);
+    return;
+  }
+
+  doc.open();
+  doc.write(fullHtml);
+  doc.close();
+
+  setTimeout(() => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } finally {
+      setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 1500);
+    }
+  }, 150);
+}

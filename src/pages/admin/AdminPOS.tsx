@@ -1,0 +1,837 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Bike,
+  Check,
+  CheckCircle2,
+  Loader2,
+  Minus,
+  Plus,
+  Printer,
+  Search,
+  ShoppingBag,
+  SlidersHorizontal,
+  Trash2,
+  Utensils,
+  X,
+} from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+import { printOrderTickets } from '../../lib/thermalPrinter';
+import type {
+  AdminCategory,
+  AdminLanguage,
+  AdminMenuItem,
+  AdminOrder,
+  AdminOrderItem,
+  AdminOrderSupplement,
+  AdminStoreSettings,
+} from '../../types/admin';
+
+interface AdminPOSProps {
+  lang: AdminLanguage;
+  storeSettings: AdminStoreSettings;
+}
+
+interface PosTicketLine {
+  lineKey: string;
+  item: AdminMenuItem;
+  size: 'M' | 'L' | 'XL' | null;
+  qty: number;
+  unitPrice: number;
+  supplements: AdminOrderSupplement[];
+  lineTotal: number;
+}
+
+const POS_COPY = {
+  searchPlaceholder: {
+    fr: 'Rechercher un plat (FR / AR)...',
+    ar: 'ابحث عن طبق (عربي / فرنسي)...',
+  },
+  allCategories: { fr: 'Tous', ar: 'الكل' },
+  soldOut: { fr: 'Épuisé', ar: 'نفد' },
+  ticketTitle: { fr: 'Ticket en cours', ar: 'الطلب الحالي' },
+  clear: { fr: 'Vider', ar: 'مسح' },
+  emptyTicket: {
+    fr: 'Sélectionnez des plats à gauche pour commencer.',
+    ar: 'اختر الأطباق من القائمة لبدء الطلب.',
+  },
+  takeaway: { fr: 'Comptoir', ar: 'سفري' },
+  dineIn: { fr: 'Sur place', ar: 'في المطعم' },
+  delivery: { fr: 'Livraison', ar: 'توصيل' },
+  tablePlaceholder: { fr: 'N° de table', ar: 'رقم الطاولة' },
+  phonePlaceholder: { fr: 'Téléphone', ar: 'رقم الهاتف' },
+  addressPlaceholder: { fr: 'Adresse de livraison', ar: 'عنوان التوصيل' },
+  cashReceived: { fr: 'Reçu (DA)', ar: 'المبلغ المستلم (د.ج)' },
+  changeDue: { fr: 'À rendre', ar: 'الباقي' },
+  deliveryFee: { fr: 'Livraison', ar: 'التوصيل' },
+  validatePrint: { fr: 'Valider & Imprimer', ar: 'تأكيد وطباعة' },
+  validateNoPrint: { fr: 'Valider sans imprimer', ar: 'تأكيد بدون طباعة' },
+  sizeLabel: { fr: 'Taille', ar: 'الحجم' },
+  supplementsLabel: { fr: 'Suppléments', ar: 'إضافات' },
+  addToTicket: { fr: 'Ajouter au ticket', ar: 'إضافة للطلب' },
+  cancel: { fr: 'Annuler', ar: 'إلغاء' },
+  orderCreated: {
+    fr: 'Commande validée :',
+    ar: 'تم تأكيد الطلب:',
+  },
+  submitError: {
+    fr: 'Impossible d’enregistrer la commande.',
+    ar: 'تعذر حفظ الطلب.',
+  },
+} as const;
+
+export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
+  const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [items, setItems] = useState<AdminMenuItem[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(supabase));
+  const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [ticket, setTicket] = useState<PosTicketLine[]>([]);
+  const [orderType, setOrderType] = useState<'takeaway' | 'dine_in' | 'delivery'>('takeaway');
+  const [tableNumber, setTableNumber] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [cashReceived, setCashReceived] = useState('');
+
+  const [customizeItem, setCustomizeItem] = useState<AdminMenuItem | null>(null);
+  const [modalSize, setModalSize] = useState<'M' | 'L' | 'XL' | null>(null);
+  const [modalSupIds, setModalSupIds] = useState<string[]>([]);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successOrderNum, setSuccessOrderNum] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    let isMounted = true;
+
+    async function loadMenu() {
+      try {
+        const [catRes, itemRes] = await Promise.all([
+          client
+            .from('categories')
+            .select('*')
+            .order('sort_order', { ascending: true }),
+          client
+            .from('menu_items')
+            .select('*')
+            .order('sort_order', { ascending: true }),
+        ]);
+
+        if (!isMounted) return;
+        if (!catRes.error && catRes.data) {
+          setCategories(catRes.data as AdminCategory[]);
+        }
+        if (!itemRes.error && itemRes.data) {
+          setItems(itemRes.data as AdminMenuItem[]);
+        }
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    }
+
+    loadMenu();
+
+    const channel = client
+      .channel('gracias-pos-menu')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'menu_items' },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const next = payload.new as AdminMenuItem;
+            setItems((prev) =>
+              [...prev.filter((i) => i.id !== next.id), next].sort(
+                (a, b) => a.sort_order - b.sort_order
+              )
+            );
+          } else if (payload.eventType === 'UPDATE') {
+            const next = payload.new as AdminMenuItem;
+            setItems((prev) =>
+              prev
+                .map((i) => (i.id === next.id ? next : i))
+                .sort((a, b) => a.sort_order - b.sort_order)
+            );
+          } else if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as Partial<AdminMenuItem>).id;
+            if (oldId) setItems((prev) => prev.filter((i) => i.id !== oldId));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      isMounted = false;
+      client.removeChannel(channel);
+    };
+  }, []);
+
+  const visibleCategories = useMemo(
+    () => categories.filter((c) => c.slug !== 'supplements'),
+    [categories]
+  );
+
+  const availableSupplements = useMemo<AdminOrderSupplement[]>(
+    () =>
+      items
+        .filter((i) => i.is_supplement && i.is_available)
+        .map((i) => ({
+          id: i.id,
+          name_fr: i.name_fr,
+          name_ar: i.name_ar,
+          price: Number(i.price),
+        })),
+    [items]
+  );
+
+  const filteredFoodItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (item.is_supplement) return false;
+      if (activeCategoryId !== 'all' && item.category_id !== activeCategoryId) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.name_fr.toLowerCase().includes(q) ||
+        item.name_ar.toLowerCase().includes(q)
+      );
+    });
+  }, [items, activeCategoryId, searchQuery]);
+
+  const addLineToTicket = (
+    item: AdminMenuItem,
+    size: 'M' | 'L' | 'XL' | null,
+    supplements: AdminOrderSupplement[]
+  ) => {
+    const basePrice =
+      item.sizes?.find((s) => s.label === size)?.price ?? Number(item.price);
+    const supSum = supplements.reduce((sum, s) => sum + s.price, 0);
+    const unitPrice = basePrice;
+    const unitTotal = basePrice + supSum;
+    const supKey = supplements
+      .map((s) => s.id)
+      .sort()
+      .join(',');
+    const lineKey = `${item.id}::${size ?? ''}::${supKey}`;
+
+    setTicket((prev) => {
+      const existing = prev.find((l) => l.lineKey === lineKey);
+      if (existing) {
+        return prev.map((l) =>
+          l.lineKey === lineKey
+            ? {
+                ...l,
+                qty: l.qty + 1,
+                lineTotal: (l.qty + 1) * unitTotal,
+              }
+            : l
+        );
+      }
+      return [
+        ...prev,
+        {
+          lineKey,
+          item,
+          size,
+          qty: 1,
+          unitPrice,
+          supplements,
+          lineTotal: unitTotal,
+        },
+      ];
+    });
+  };
+
+  const handleCardClick = (item: AdminMenuItem) => {
+    if (!item.is_available) return;
+    if (item.sizes && item.sizes.length > 0) {
+      setModalSize(item.sizes[0].label);
+      setModalSupIds([]);
+      setCustomizeItem(item);
+      return;
+    }
+    addLineToTicket(item, null, []);
+  };
+
+  const openCustomizeModal = (item: AdminMenuItem) => {
+    if (!item.is_available) return;
+    setModalSize(item.sizes?.[0]?.label ?? null);
+    setModalSupIds([]);
+    setCustomizeItem(item);
+  };
+
+  const handleConfirmCustomize = () => {
+    if (!customizeItem) return;
+    const chosenSups = availableSupplements.filter((s) =>
+      modalSupIds.includes(s.id)
+    );
+    addLineToTicket(customizeItem, modalSize, chosenSups);
+    setCustomizeItem(null);
+  };
+
+  const updateLineQty = (lineKey: string, delta: number) => {
+    setTicket((prev) =>
+      prev
+        .map((l) => {
+          if (l.lineKey !== lineKey) return l;
+          const nextQty = l.qty + delta;
+          const unitTotal = l.lineTotal / l.qty;
+          return {
+            ...l,
+            qty: nextQty,
+            lineTotal: nextQty * unitTotal,
+          };
+        })
+        .filter((l) => l.qty > 0)
+    );
+  };
+
+  const subtotal = ticket.reduce((sum, l) => sum + l.lineTotal, 0);
+  const deliveryFee =
+    orderType === 'delivery' ? Number(storeSettings.delivery_fee || 0) : 0;
+  const total = subtotal + deliveryFee;
+
+  const parsedCash = Number(cashReceived);
+  const changeDue =
+    cashReceived.trim() !== '' && Number.isFinite(parsedCash)
+      ? parsedCash - total
+      : null;
+
+  const handleSubmitOrder = async (shouldPrint: boolean) => {
+    if (!supabase || ticket.length === 0 || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setErrorMsg(null);
+    setSuccessOrderNum(null);
+
+    const snapshotItems: AdminOrderItem[] = ticket.map((l) => ({
+      item_id: l.item.id,
+      name_fr: l.item.name_fr,
+      name_ar: l.item.name_ar,
+      size: l.size,
+      qty: l.qty,
+      unit_price: l.unitPrice,
+      supplements: l.supplements,
+      line_total: l.lineTotal,
+    }));
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await (supabase as any)
+        .from('orders')
+        .insert({
+          source: 'pos',
+          order_type: orderType,
+          table_number:
+            orderType === 'dine_in' ? tableNumber.trim() || null : null,
+          customer_phone:
+            orderType === 'delivery' ? customerPhone.trim() || null : null,
+          delivery_address:
+            orderType === 'delivery' ? deliveryAddress.trim() || null : null,
+          status: 'accepted',
+          items: snapshotItems,
+          subtotal,
+          delivery_fee: deliveryFee,
+          total,
+        })
+        .select('*')
+        .single();
+
+      if (error || !data) {
+        setErrorMsg(POS_COPY.submitError[lang]);
+        return;
+      }
+
+      const savedOrder = data as AdminOrder;
+
+      if (shouldPrint) {
+        await printOrderTickets(savedOrder, storeSettings);
+        const printedAt = new Date().toISOString();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await (supabase as any)
+          .from('orders')
+          .update({ printed_at: printedAt })
+          .eq('id', savedOrder.id);
+      }
+
+      setTicket([]);
+      setTableNumber('');
+      setCashReceived('');
+      setSuccessOrderNum(savedOrder.order_number);
+      setTimeout(() => setSuccessOrderNum(null), 4000);
+    } catch {
+      setErrorMsg(POS_COPY.submitError[lang]);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center rounded-2xl border border-[#EBEBE8] bg-white p-12">
+        <Loader2 className="h-6 w-6 animate-spin text-[#111111]" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+      {/* Left/Main Zone (~65%): Search + Categories + Touch Grid */}
+      <div className="min-w-0 flex-1 space-y-4 lg:w-[65%]">
+        {/* Search Input */}
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[#666663]" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={POS_COPY.searchPlaceholder[lang]}
+            className="w-full rounded-2xl border border-[#EBEBE8] bg-white py-2.5 ps-10 pe-4 text-sm text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:outline-none"
+          />
+        </div>
+
+        {/* Category Pills */}
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setActiveCategoryId('all')}
+            className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold transition-colors ${
+              activeCategoryId === 'all'
+                ? 'bg-[#111111] text-white'
+                : 'border border-[#EBEBE8] bg-white text-[#111111]'
+            }`}
+          >
+            {POS_COPY.allCategories[lang]}
+          </button>
+          {visibleCategories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setActiveCategoryId(cat.id)}
+              className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold transition-colors ${
+                activeCategoryId === cat.id
+                  ? 'bg-[#111111] text-white'
+                  : 'border border-[#EBEBE8] bg-white text-[#111111]'
+              }`}
+            >
+              {lang === 'ar' ? cat.name_ar : cat.name_fr}
+            </button>
+          ))}
+        </div>
+
+        {/* Touch-Friendly Food Grid */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+          {filteredFoodItems.map((item) => {
+            const qtyInTicket = ticket
+              .filter((l) => l.item.id === item.id)
+              .reduce((sum, l) => sum + l.qty, 0);
+            const displayPrice = item.sizes?.[0]?.price ?? Number(item.price);
+
+            return (
+              <div
+                key={item.id}
+                onClick={() => handleCardClick(item)}
+                className={`relative flex flex-col justify-between rounded-2xl border bg-white p-2.5 transition-all ${
+                  !item.is_available
+                    ? 'cursor-not-allowed border-[#EBEBE8] opacity-45'
+                    : qtyInTicket > 0
+                      ? 'cursor-pointer border-[#111111] shadow-sm'
+                      : 'cursor-pointer border-[#EBEBE8] hover:border-[#111111]/30'
+                }`}
+              >
+                {qtyInTicket > 0 && (
+                  <span className="absolute top-2 end-2 z-10 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#D92323] px-1 text-[11px] font-extrabold text-white ring-2 ring-white">
+                    {qtyInTicket}
+                  </span>
+                )}
+
+                <div>
+                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F7F7F5]">
+                    {item.image_url ? (
+                      <img
+                        src={item.image_url}
+                        alt={lang === 'ar' ? item.name_ar : item.name_fr}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[11px] font-bold text-[#666663]">
+                        Gracias
+                      </div>
+                    )}
+                    {!item.is_available && (
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-xs font-extrabold uppercase text-white">
+                        {POS_COPY.soldOut[lang]}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="mt-2 truncate font-display text-xs font-bold text-[#111111] sm:text-sm">
+                    {lang === 'ar' ? item.name_ar : item.name_fr}
+                  </p>
+                </div>
+
+                <div className="mt-2 flex items-center justify-between gap-1">
+                  <span className="rounded-full bg-[#111111] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                    {displayPrice} DA
+                  </span>
+
+                  {item.is_available && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCustomizeModal(item);
+                      }}
+                      aria-label="Customize item"
+                      className="flex h-7 w-7 items-center justify-center rounded-full border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Right/Ticket Zone (~35%, sticky) */}
+      <aside className="w-full shrink-0 rounded-3xl border border-[#EBEBE8] bg-white p-4 shadow-[0_4px_20px_rgba(17,17,17,0.05)] lg:sticky lg:top-20 lg:w-[360px] xl:w-[390px]">
+        <div className="flex items-center justify-between border-b border-[#EBEBE8] pb-3">
+          <h2 className="font-display text-base font-extrabold text-[#111111]">
+            {POS_COPY.ticketTitle[lang]}
+          </h2>
+          {ticket.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setTicket([])}
+              className="inline-flex items-center gap-1 rounded-full border border-[#EBEBE8] px-2.5 py-1 text-[11px] font-bold text-[#666663] hover:text-[#D92323]"
+            >
+              <Trash2 className="h-3 w-3" />
+              {POS_COPY.clear[lang]}
+            </button>
+          )}
+        </div>
+
+        {/* 3-Way Fulfillment Selector */}
+        <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-[#F7F7F5] p-1">
+          {(
+            [
+              { id: 'takeaway', label: POS_COPY.takeaway[lang], icon: ShoppingBag },
+              { id: 'dine_in', label: POS_COPY.dineIn[lang], icon: Utensils },
+              { id: 'delivery', label: POS_COPY.delivery[lang], icon: Bike },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setOrderType(id)}
+              className={`flex items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-bold transition-colors ${
+                orderType === id
+                  ? 'bg-[#111111] text-white shadow-xs'
+                  : 'text-[#555555] hover:text-[#111111]'
+              }`}
+            >
+              <Icon className="h-3 w-3" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Conditional Fulfillment Inputs */}
+        {orderType === 'dine_in' && (
+          <input
+            type="text"
+            inputMode="numeric"
+            value={tableNumber}
+            onChange={(e) => setTableNumber(e.target.value)}
+            placeholder={POS_COPY.tablePlaceholder[lang]}
+            className="mt-2.5 w-full rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] px-3 py-2 text-xs text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+          />
+        )}
+
+        {orderType === 'delivery' && (
+          <div className="mt-2.5 space-y-2">
+            <input
+              type="tel"
+              dir="ltr"
+              value={customerPhone}
+              onChange={(e) => setCustomerPhone(e.target.value)}
+              placeholder={POS_COPY.phonePlaceholder[lang]}
+              className="w-full rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] px-3 py-2 text-xs text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+            />
+            <input
+              type="text"
+              value={deliveryAddress}
+              onChange={(e) => setDeliveryAddress(e.target.value)}
+              placeholder={POS_COPY.addressPlaceholder[lang]}
+              className="w-full rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] px-3 py-2 text-xs text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+            />
+          </div>
+        )}
+
+        {/* Ticket Items */}
+        <div className="mt-3 max-h-[260px] space-y-2 overflow-y-auto border-t border-b border-[#EBEBE8] py-3">
+          {ticket.length === 0 ? (
+            <p className="py-8 text-center text-xs text-[#666663]">
+              {POS_COPY.emptyTicket[lang]}
+            </p>
+          ) : (
+            ticket.map((line) => (
+              <div
+                key={line.lineKey}
+                className="flex items-start justify-between gap-2 rounded-xl bg-[#F7F7F5]/80 p-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-[#111111]">
+                    {lang === 'ar' ? line.item.name_ar : line.item.name_fr}
+                    {line.size ? ` (${line.size})` : ''}
+                  </p>
+                  {line.supplements.length > 0 && (
+                    <p className="mt-0.5 text-[10px] text-[#666663]">
+                      +{' '}
+                      {line.supplements
+                        .map((s) => (lang === 'ar' ? s.name_ar : s.name_fr))
+                        .join(', ')}
+                    </p>
+                  )}
+                  <p className="mt-1 font-mono text-[11px] font-extrabold text-[#111111]">
+                    {line.lineTotal} DA
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1 rounded-full border border-[#EBEBE8] bg-white p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => updateLineQty(line.lineKey, -1)}
+                    className="flex h-6 w-6 items-center justify-center rounded-full text-[#111111] hover:bg-[#F7F7F5]"
+                  >
+                    <Minus className="h-3 w-3" />
+                  </button>
+                  <span className="min-w-[16px] text-center text-xs font-extrabold tabular-nums">
+                    {line.qty}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateLineQty(line.lineKey, 1)}
+                    className="flex h-6 w-6 items-center justify-center rounded-full text-[#111111] hover:bg-[#F7F7F5]"
+                  >
+                    <Plus className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Cash Change Calculator */}
+        {ticket.length > 0 && (
+          <div className="mt-3 rounded-2xl bg-[#F7F7F5] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <input
+                type="number"
+                inputMode="numeric"
+                dir="ltr"
+                value={cashReceived}
+                onChange={(e) => setCashReceived(e.target.value)}
+                placeholder={POS_COPY.cashReceived[lang]}
+                className="w-28 rounded-lg border border-[#EBEBE8] bg-white px-2.5 py-1.5 text-xs font-bold text-[#111111] focus:border-[#111111] focus:outline-none"
+              />
+              <div className="flex items-center gap-1">
+                {[500, 1000, 2000].map((bill) => (
+                  <button
+                    key={bill}
+                    type="button"
+                    onClick={() => setCashReceived(String(bill))}
+                    className="rounded-lg border border-[#EBEBE8] bg-white px-2 py-1 text-[10px] font-extrabold text-[#111111] hover:border-[#111111]"
+                  >
+                    {bill}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {changeDue !== null && (
+              <div className="mt-2 flex items-center justify-between text-xs font-extrabold">
+                <span className="text-[#666663]">
+                  {POS_COPY.changeDue[lang]}
+                </span>
+                <span
+                  className={
+                    changeDue < 0 ? 'text-[#D92323]' : 'text-[#111111]'
+                  }
+                >
+                  {changeDue} DA
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Delivery Fee & Submit */}
+        <div className="mt-3 space-y-2">
+          {deliveryFee > 0 && (
+            <div className="flex items-center justify-between text-xs text-[#666663]">
+              <span>{POS_COPY.deliveryFee[lang]}</span>
+              <span className="font-bold text-[#111111]">
+                {deliveryFee} DA
+              </span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <p className="rounded-xl bg-[#D92323]/5 px-3 py-2 text-xs font-semibold text-[#D92323]">
+              {errorMsg}
+            </p>
+          )}
+
+          {successOrderNum && (
+            <div className="flex items-center gap-2 rounded-xl border border-[#16A34A]/25 bg-[#F7F7F5] px-3 py-2 text-xs font-bold text-[#111111]">
+              <CheckCircle2 className="h-4 w-4 text-[#16A34A]" />
+              <span>
+                {POS_COPY.orderCreated[lang]} {successOrderNum}
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={ticket.length === 0 || isSubmitting}
+              onClick={() => void handleSubmitOrder(true)}
+              className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#111111] py-3 text-xs font-bold text-white transition-transform hover:bg-[#111111]/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Printer className="h-4 w-4" />
+              )}
+              <span>
+                {POS_COPY.validatePrint[lang]} — {total} DA
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={ticket.length === 0 || isSubmitting}
+              onClick={() => void handleSubmitOrder(false)}
+              title={POS_COPY.validateNoPrint[lang]}
+              aria-label={POS_COPY.validateNoPrint[lang]}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] transition-colors hover:border-[#111111] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Check className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Size & Supplements Customize Modal */}
+      {customizeItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111111]/55 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setCustomizeItem(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-[#EBEBE8] bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-extrabold text-[#111111]">
+                {lang === 'ar' ? customizeItem.name_ar : customizeItem.name_fr}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCustomizeItem(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F7F5] text-[#111111]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {customizeItem.sizes && customizeItem.sizes.length > 0 && (
+              <div className="mt-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#111111]">
+                  {POS_COPY.sizeLabel[lang]}
+                </p>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {customizeItem.sizes.map((s) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      onClick={() => setModalSize(s.label)}
+                      className={`rounded-xl border py-2 text-xs font-bold transition-colors ${
+                        modalSize === s.label
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111]'
+                      }`}
+                    >
+                      {s.label} · {s.price} DA
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {availableSupplements.length > 0 && (
+              <div className="mt-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#111111]">
+                  {POS_COPY.supplementsLabel[lang]}
+                </p>
+                <div className="mt-2 max-h-44 space-y-1.5 overflow-y-auto">
+                  {availableSupplements.map((sup) => {
+                    const checked = modalSupIds.includes(sup.id);
+                    return (
+                      <button
+                        key={sup.id}
+                        type="button"
+                        onClick={() =>
+                          setModalSupIds((prev) =>
+                            prev.includes(sup.id)
+                              ? prev.filter((id) => id !== sup.id)
+                              : [...prev, sup.id]
+                          )
+                        }
+                        className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                          checked
+                            ? 'border-[#111111] bg-[#111111] text-white'
+                            : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111]'
+                        }`}
+                      >
+                        <span>
+                          {lang === 'ar' ? sup.name_ar : sup.name_fr}
+                        </span>
+                        <span>+{sup.price} DA</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCustomizeItem(null)}
+                className="flex-1 rounded-full border border-[#EBEBE8] py-2.5 text-xs font-bold text-[#111111]"
+              >
+                {POS_COPY.cancel[lang]}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCustomize}
+                className="flex-1 rounded-full bg-[#111111] py-2.5 text-xs font-bold text-white"
+              >
+                {POS_COPY.addToTicket[lang]}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
