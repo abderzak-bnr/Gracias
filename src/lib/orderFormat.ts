@@ -7,8 +7,9 @@ export type SupplementLike =
     };
 
 export interface FormatOrderItemParams {
-  nameFr: string;
-  nameAr?: string;
+  nameFr?: string | null;
+  nameAr?: string | null;
+  name?: string | null;
   size?: string | null;
   supplements?: SupplementLike[];
   lang: 'fr' | 'ar';
@@ -46,13 +47,17 @@ export function extractSupplementName(
 export function formatOrderItemLine({
   nameFr,
   nameAr,
+  name,
   size,
   supplements,
   lang,
   qty,
 }: FormatOrderItemParams): string {
+  const frFallback = nameFr?.trim() || name?.trim() || nameAr?.trim() || '';
   const dishName =
-    lang === 'ar' ? nameAr?.trim() || nameFr.trim() : nameFr.trim();
+    lang === 'ar'
+      ? nameAr?.trim() || nameFr?.trim() || name?.trim() || ''
+      : frFallback;
   const sizePart = size ? ` ${size.trim()}` : '';
   const prefix = qty !== undefined ? `${qty}× ` : '';
   const base = `${prefix}${dishName}${sizePart}`;

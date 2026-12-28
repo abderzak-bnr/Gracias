@@ -23,6 +23,20 @@ function formatReceiptDate(iso: string): string {
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+      hour12: false,
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function formatReceiptTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleTimeString('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
     });
   } catch {
     return iso;
@@ -32,13 +46,17 @@ function formatReceiptDate(iso: string): string {
 function getFulfillmentLabel(order: AdminOrder): string {
   if (order.order_type === 'dine_in') {
     return order.table_number
-      ? `SUR PLACE — TABLE ${escapeHtml(order.table_number)}`
+      ? `SUR PLACE - Table ${escapeHtml(order.table_number)}`
       : 'SUR PLACE';
   }
   if (order.order_type === 'delivery') {
     return 'LIVRAISON';
   }
   return 'COMPTOIR';
+}
+
+function getSourceLabel(source: string): string {
+  return source === 'pos' ? 'CAISSE' : 'WEB';
 }
 
 function getThermalBaseCss(paperWidth: PrinterWidth): string {
@@ -59,7 +77,8 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
       width: ${safeWidth};
       background: #FFFFFF;
       color: #000000;
-      font-family: 'IBM Plex Sans Arabic', 'Tahoma', 'Arial', monospace;
+      direction: ltr;
+      font-family: 'Courier New', 'Consolas', 'Arial', monospace;
       font-size: ${fontSize};
       line-height: 1.35;
       -webkit-print-color-adjust: exact;
@@ -70,6 +89,8 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
       padding: 4mm 1mm 6mm;
       background: #FFFFFF;
       color: #000000;
+      direction: ltr;
+      text-align: left;
     }
     .center { text-align: center; }
     .bold { font-weight: 800; }
@@ -78,6 +99,12 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
       font-weight: 900;
       letter-spacing: 2px;
       text-align: center;
+    }
+    .store-info {
+      text-align: center;
+      font-size: 10px;
+      font-weight: 700;
+      margin-top: 2px;
     }
     .order-num {
       font-size: 24px;
@@ -98,6 +125,13 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
       font-size: 11px;
       font-weight: 700;
     }
+    .status-rejected {
+      border: 1.5px solid #000000;
+      padding: 4px 6px;
+      margin: 6px 0;
+      font-size: 11px;
+      font-weight: 800;
+    }
     .row {
       display: flex;
       justify-content: space-between;
@@ -109,21 +143,15 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
       flex: 1;
       font-weight: 700;
     }
-    .item-ar {
-      display: block;
-      direction: rtl;
-      unicode-bidi: isolate;
-      font-size: 11px;
-      font-weight: 700;
-    }
     .item-price {
       white-space: nowrap;
       font-weight: 800;
     }
-    .sup {
-      padding-left: 10px;
+    .item-note {
+      margin-top: 2px;
+      padding-left: 8px;
       font-size: 10px;
-      font-weight: 600;
+      font-weight: 700;
     }
     .total-row {
       display: flex;
@@ -135,17 +163,12 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
     .kitchen-item {
       font-size: 15px;
       font-weight: 900;
-      margin: 6px 0 2px;
+      margin: 8px 0;
+      line-height: 1.3;
     }
-    .kitchen-ar {
-      display: block;
-      direction: rtl;
-      unicode-bidi: isolate;
-      font-size: 14px;
-      font-weight: 800;
-    }
-    .kitchen-sup {
-      padding-left: 12px;
+    .kitchen-note {
+      margin-top: 2px;
+      padding-left: 10px;
       font-size: 12px;
       font-weight: 700;
     }
@@ -173,22 +196,13 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
         lang: 'fr',
         qty: item.qty,
       });
-      const arLine = item.name_ar
-        ? formatOrderItemLine({
-            nameFr: item.name_fr,
-            nameAr: item.name_ar,
-            size: item.size,
-            supplements: item.supplements,
-            lang: 'ar',
-            qty: item.qty,
-          })
-        : '';
+      const note = (item as { note?: string }).note?.trim();
 
       return `
         <div class="row">
           <div class="item-name">
-            <span dir="ltr">${escapeHtml(frLine)}</span>
-            ${arLine ? `<span class="item-ar" dir="rtl">${escapeHtml(arLine)}</span>` : ''}
+            <span>${escapeHtml(frLine)}</span>
+            ${note ? `<div class="item-note">Note : ${escapeHtml(note)}</div>` : ''}
           </div>
           <div class="item-price">${item.line_total} DA</div>
         </div>
@@ -199,8 +213,18 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
   const deliveryBlock =
     order.order_type === 'delivery'
       ? `
-        ${order.customer_phone ? `<div class="meta">TEL: ${escapeHtml(order.customer_phone)}</div>` : ''}
-        ${order.delivery_address ? `<div class="meta">ADR: ${escapeHtml(order.delivery_address)}</div>` : ''}
+        ${order.customer_phone ? `<div class="meta">Tél : ${escapeHtml(order.customer_phone)}</div>` : ''}
+        ${order.delivery_address ? `<div class="meta">Adresse : ${escapeHtml(order.delivery_address)}</div>` : ''}
+      `
+      : '';
+
+  const rejectedBlock =
+    order.status === 'rejected'
+      ? `
+        <div class="status-rejected">
+          <div>STATUT : REFUSÉE</div>
+          ${order.rejection_reason ? `<div>Motif : ${escapeHtml(order.rejection_reason)}</div>` : ''}
+        </div>
       `
       : '';
 
@@ -219,14 +243,16 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
       : '';
 
   return `
-    <div class="ticket">
+    <div class="ticket" dir="ltr" lang="fr">
       <div class="brand">GRACIAS</div>
-      <div class="center meta">Reçu Client</div>
+      <div class="store-info">Takbou / Medea · Tél : 0560 68 74 62</div>
+      <div class="center meta" style="margin-top: 2px;">Reçu Client · ${getSourceLabel(order.source)}</div>
       <div class="divider-solid"></div>
       <div class="order-num">${escapeHtml(order.order_number)}</div>
       <div class="center meta">${getFulfillmentLabel(order)}</div>
       <div class="center meta">${formatReceiptDate(order.created_at)}</div>
       ${deliveryBlock}
+      ${rejectedBlock}
       <div class="divider"></div>
       ${itemsHtml}
       <div class="divider"></div>
@@ -238,7 +264,6 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
       <div class="divider"></div>
       <div class="footer">
         <div>Merci pour votre visite !</div>
-        <div dir="rtl">شكراً لزيارتكم — Gracias</div>
       </div>
     </div>
   `;
@@ -255,32 +280,23 @@ export function buildKitchenTicketBodyHtml(order: AdminOrder): string {
         lang: 'fr',
         qty: item.qty,
       });
-      const arLine = item.name_ar
-        ? formatOrderItemLine({
-            nameFr: item.name_fr,
-            nameAr: item.name_ar,
-            size: item.size,
-            supplements: item.supplements,
-            lang: 'ar',
-            qty: item.qty,
-          })
-        : '';
+      const note = (item as { note?: string }).note?.trim();
 
       return `
-        <div class="kitchen-item" style="margin: 8px 0;">
-          <div dir="ltr">${escapeHtml(frLine)}</div>
-          ${arLine ? `<span class="kitchen-ar" dir="rtl">${escapeHtml(arLine)}</span>` : ''}
+        <div class="kitchen-item">
+          <div>${escapeHtml(frLine)}</div>
+          ${note ? `<div class="kitchen-note">Note : ${escapeHtml(note)}</div>` : ''}
         </div>
       `;
     })
     .join('');
 
   return `
-    <div class="ticket">
-      <div class="center meta bold">*** BON CUISINE ***</div>
+    <div class="ticket" dir="ltr" lang="fr">
+      <div class="center meta bold">BON CUISINE</div>
       <div class="order-num">${escapeHtml(order.order_number)}</div>
       <div class="center meta bold">${getFulfillmentLabel(order)}</div>
-      <div class="center meta">${formatReceiptDate(order.created_at)}</div>
+      <div class="center meta">${formatReceiptTime(order.created_at)}</div>
       <div class="divider-solid"></div>
       ${itemsHtml}
       <div class="divider-solid"></div>
@@ -300,13 +316,13 @@ export function buildThermalDocumentHtml(
     : '';
 
   return `<!doctype html>
-<html lang="fr">
+<html lang="fr" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <title>${escapeHtml(order.order_number)}</title>
     <style>${getThermalBaseCss(paperWidth)}</style>
   </head>
-  <body>
+  <body dir="ltr">
     ${customerHtml}
     ${kitchenHtml}
   </body>
@@ -342,7 +358,7 @@ export async function printOrderTickets(
   if (bridge?.printThermal) {
     const css = getThermalBaseCss(paperWidth);
     const wrap = (body: string) =>
-      `<!doctype html><html><head><meta charset="UTF-8"><style>${css}</style></head><body>${body}</body></html>`;
+      `<!doctype html><html lang="fr" dir="ltr"><head><meta charset="UTF-8"><style>${css}</style></head><body dir="ltr">${body}</body></html>`;
 
     await bridge.printThermal({
       html: fullHtml,
@@ -373,6 +389,8 @@ export async function printOrderTickets(
   const printRoot = document.createElement('div');
   printRoot.id = 'gracias-print-root';
   printRoot.setAttribute('data-width', paperWidth);
+  printRoot.setAttribute('dir', 'ltr');
+  printRoot.setAttribute('lang', 'fr');
 
   const customerBody = buildCustomerReceiptBodyHtml(order);
   const kitchenBody = settings.print_kitchen_copy

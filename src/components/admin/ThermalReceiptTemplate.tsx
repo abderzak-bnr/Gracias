@@ -75,10 +75,12 @@ export const ThermalReceiptTemplate: React.FC<ThermalReceiptTemplateProps> = ({
           </button>
         </div>
 
-        {/* Thermal Paper Preview */}
-        <div className="max-h-[62vh] space-y-4 overflow-y-auto py-1">
+        {/* Thermal Paper Preview (Strictly French LTR) */}
+        <div className="max-h-[62vh] space-y-4 overflow-y-auto py-1" dir="ltr" lang="fr">
           <div
-            className={`mx-auto border border-[#EBEBE8] bg-white p-4 font-mono text-black shadow-sm ${
+            dir="ltr"
+            lang="fr"
+            className={`mx-auto border border-[#EBEBE8] bg-white p-4 text-left font-mono text-black shadow-sm ${
               isNarrow ? 'max-w-[230px] text-[11px]' : 'max-w-[305px] text-xs'
             }`}
             dangerouslySetInnerHTML={{
@@ -88,7 +90,9 @@ export const ThermalReceiptTemplate: React.FC<ThermalReceiptTemplateProps> = ({
 
           {settings.print_kitchen_copy && (
             <div
-              className={`mx-auto border border-[#EBEBE8] bg-white p-4 font-mono text-black shadow-sm ${
+              dir="ltr"
+              lang="fr"
+              className={`mx-auto border border-[#EBEBE8] bg-white p-4 text-left font-mono text-black shadow-sm ${
                 isNarrow
                   ? 'max-w-[230px] text-[11px]'
                   : 'max-w-[305px] text-xs'
