@@ -263,12 +263,20 @@ export function useMenuData(): UseMenuDataResult {
           id: row.id,
           name: { fr: row.name_fr, ar: row.name_ar },
           price: Number(row.price),
+          image: typeof row.image_url === 'string' ? row.image_url.trim() : '',
+          sortOrder: Number(row.sort_order ?? 0),
           isAvailable: Boolean(row.is_available),
         };
         supplementsById.set(row.id, sup);
         liveSupplements.push(sup);
       }
     }
+
+    liveSupplements.sort(
+      (a, b) =>
+        Number(b.isAvailable !== false) - Number(a.isAvailable !== false) ||
+        (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+    );
 
     const categorySlugById = new Map<string, string>();
     for (const cat of categoryRows) {

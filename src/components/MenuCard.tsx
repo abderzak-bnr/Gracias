@@ -32,7 +32,6 @@ export const MenuCard: React.FC<MenuCardProps> = ({
     () => item.sizes?.[0]?.label
   );
   const isSoldOut = item.isAvailable === false;
-  const hasSizes = Boolean(item.sizes && item.sizes.length > 0);
   const showImage = Boolean(item.image) && failedUrl !== item.image;
   const isImageLoaded = loadedUrl === item.image;
 
@@ -189,11 +188,7 @@ export const MenuCard: React.FC<MenuCardProps> = ({
                 transition={{ duration: 0.12 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (hasSizes) {
-                    onSelect(item, selectedSize);
-                  } else {
-                    onQuickAdd(item, selectedSize);
-                  }
+                  onSelect(item, selectedSize);
                 }}
                 aria-label={`Add ${item.name[lang]}`}
                 className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-[#111111] hover:text-white active:scale-90"

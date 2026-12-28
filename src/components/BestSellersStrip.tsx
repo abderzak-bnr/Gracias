@@ -58,7 +58,6 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
       <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:px-6">
         {curatedItems.map((item) => {
           const isSoldOut = item.isAvailable === false;
-          const hasSizes = Boolean(item.sizes && item.sizes.length > 0);
           const quantity = orderItems
             .filter((line) => line.item.id === item.id)
             .reduce((sum, line) => sum + line.quantity, 0);
@@ -175,11 +174,7 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
                         transition={{ duration: 0.12 }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (hasSizes) {
-                            onSelect(item);
-                          } else {
-                            onQuickAdd(item);
-                          }
+                          onSelect(item);
                         }}
                         aria-label={`Add ${item.name[lang]}`}
                         className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-[#111111] hover:text-white active:scale-90"

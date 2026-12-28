@@ -9,6 +9,8 @@ export interface SupplementOption {
   id: string;
   name: LocalizedText;
   price: number;
+  image?: string;
+  sortOrder?: number;
   isAvailable?: boolean;
 }
 
@@ -99,12 +101,16 @@ export const UI_COPY = {
     ar: 'نفد اليوم',
   },
   supplementsTitle: {
-    fr: 'Suppléments',
-    ar: 'إضافات اختيارية',
+    fr: 'Un petit extra ?',
+    ar: 'أضف لمسة إضافية؟',
   },
   sizeTitle: {
     fr: 'Taille',
     ar: 'الحجم',
+  },
+  addNoteToggle: {
+    fr: '+ Note cuisine',
+    ar: '+ ملاحظة للمطبخ',
   },
   noteLabel: {
     fr: 'Note pour la cuisine (ex. sans oignons)',
@@ -112,7 +118,7 @@ export const UI_COPY = {
   },
   addToOrder: {
     fr: 'Ajouter au panier',
-    ar: 'أضف إلى الطلب',
+    ar: 'إضافة للسلة',
   },
   viewOrder: {
     fr: 'Voir ma commande',
