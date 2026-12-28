@@ -1,11 +1,17 @@
 {
   "name": "gracias",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Gracias POS Desktop & Digital Menu",
+  "author": "Gracias",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:pos": "cross-env VITE_APP_MODE=pos vite build",
+    "electron:start": "npm run build:pos && electron electron/main.cjs",
+    "dist:win": "npm run build:pos && electron-builder --win nsis --x64",
     "lint": "oxlint",
     "preview": "vite preview"
   },
@@ -22,6 +28,9 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "cross-env": "^10.1.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.98.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.1.2",

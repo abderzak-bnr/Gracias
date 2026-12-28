@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Bike,
   Eye,
   Loader2,
@@ -67,6 +68,10 @@ const ORDERS_COPY = {
   },
   rejectConfirm: { fr: 'Confirmer le refus', ar: 'تأكيد الرفض' },
   cancel: { fr: 'Annuler', ar: 'إلغاء' },
+  printErrorPrefix: {
+    fr: 'Commande enregistrée, mais erreur d’impression :',
+    ar: 'تم حفظ الطلب، لكن تعذرت الطباعة:',
+  },
   reasonPresets: [
     { fr: 'Rupture de stock', ar: 'نفاد الكمية' },
     { fr: 'Fermé', ar: 'المطعم مغلق' },
@@ -121,6 +126,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     ORDERS_COPY.reasonPresets[0].fr
   );
   const [previewOrder, setPreviewOrder] = useState<AdminOrder | null>(null);
+  const [printErrorMsg, setPrintErrorMsg] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     const map: Record<FilterStatus, number> = {
@@ -151,8 +157,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
   const handleAction = async (orderId: string, fn: () => Promise<void>) => {
     setBusyOrderId(orderId);
+    setPrintErrorMsg(null);
     try {
       await fn();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erreur d’impression';
+      setPrintErrorMsg(`${ORDERS_COPY.printErrorPrefix[lang]} ${msg}`);
     } finally {
       setBusyOrderId(null);
     }
@@ -225,6 +235,24 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           </span>
         </button>
       </div>
+
+      {/* Safe Printer Error Toast (order remains saved as accepted) */}
+      {printErrorMsg && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#D92323]/30 bg-[#D92323]/5 px-4 py-3 text-xs font-bold text-[#D92323]">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{printErrorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPrintErrorMsg(null)}
+            aria-label={ORDERS_COPY.cancel[lang]}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-[#D92323]/10"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Orders List */}
       {isLoading ? (

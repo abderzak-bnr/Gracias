@@ -329,17 +329,6 @@ export function buildThermalDocumentHtml(
 </html>`;
 }
 
-interface ElectronGraciasPOS {
-  printThermal?: (payload: {
-    html: string;
-    customerHtml: string;
-    kitchenHtml: string | null;
-    paperWidth: PrinterWidth;
-    printKitchenCopy: boolean;
-    orderNumber: string;
-  }) => Promise<void> | void;
-}
-
 export async function printOrderTickets(
   order: AdminOrder,
   settings: Pick<AdminStoreSettings, 'printer_width' | 'print_kitchen_copy'>
@@ -351,16 +340,14 @@ export async function printOrderTickets(
     print_kitchen_copy: settings.print_kitchen_copy,
   });
 
-  const bridge = (
-    window as unknown as { graciasPOS?: ElectronGraciasPOS }
-  ).graciasPOS;
+  const bridge = window.graciasPOS;
 
   if (bridge?.printThermal) {
     const css = getThermalBaseCss(paperWidth);
     const wrap = (body: string) =>
       `<!doctype html><html lang="fr" dir="ltr"><head><meta charset="UTF-8"><style>${css}</style></head><body dir="ltr">${body}</body></html>`;
 
-    await bridge.printThermal({
+    const res = await bridge.printThermal({
       html: fullHtml,
       customerHtml: wrap(buildCustomerReceiptBodyHtml(order)),
       kitchenHtml: settings.print_kitchen_copy
@@ -370,6 +357,9 @@ export async function printOrderTickets(
       printKitchenCopy: settings.print_kitchen_copy,
       orderNumber: order.order_number,
     });
+    if (res && !res.ok && res.error) {
+      throw new Error(res.error);
+    }
     return;
   }
 

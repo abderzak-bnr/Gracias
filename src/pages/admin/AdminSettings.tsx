@@ -1,7 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Loader2, Printer, Save } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  Printer,
+  RefreshCw,
+  Save,
+} from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import type { AdminLanguage, PrinterWidth } from '../../types/admin';
+import type { PosPrinterInfo } from '../../types/electron';
 
 interface AdminSettingsProps {
   lang: AdminLanguage;
@@ -59,18 +67,122 @@ const SETTINGS_COPY = {
     ar: 'الطابعة الحرارية',
   },
   electronConnected: {
-    fr: 'Connectée — Mode Desktop Electron',
-    ar: 'متصلة — وضع تطبيق سطح المكتب Electron',
+    fr: 'Connectée (Mode Desktop)',
+    ar: 'متصل (برنامج سطح المكتب)',
   },
   electronWebPreview: {
-    fr: 'Mode Aperçu Web (Imprimante Electron non détectée)',
-    ar: 'وضع المعاينة على الويب (طابعة Electron غير متصلة)',
+    fr: 'Mode Aperçu Web',
+    ar: 'وضع معاينة المتصفح',
+  },
+  printerSelectLabel: {
+    fr: 'Imprimante thermique locale',
+    ar: 'الطابعة الحرارية المحلية',
+  },
+  defaultSystemPrinter: {
+    fr: 'Imprimante par défaut du système',
+    ar: 'الطابعة الافتراضية للنظام',
+  },
+  refreshPrinters: {
+    fr: 'Actualiser',
+    ar: 'تحديث',
+  },
+  driverPageSizeLabel: {
+    fr: 'Utiliser le format papier du pilote Windows',
+    ar: 'استخدام مقاس الورق من تعريف ويندوز',
+  },
+  driverPageSizeHint: {
+    fr: 'À activer uniquement si les reçus sortent coupés ou rétrécis.',
+    ar: 'فعّل هذا الخيار فقط إذا ظهر الوصل مقطوعاً أو مصغراً.',
+  },
+  localConfigSaved: {
+    fr: 'Configuration locale de l’imprimante enregistrée.',
+    ar: 'تم حفظ إعدادات الطابعة المحلية.',
+  },
+  localConfigError: {
+    fr: 'Impossible de sauvegarder la configuration locale.',
+    ar: 'تعذر حفظ الإعدادات المحلية للطابعة.',
   },
   testPrintBtn: {
-    fr: 'Aperçu / Test (Phase 3)',
-    ar: 'معاينة / اختبار (المرحلة 3)',
+    fr: 'Imprimer un ticket test',
+    ar: 'طباعة وصل تجريبي',
+  },
+  testPrinting: {
+    fr: 'Impression test...',
+    ar: 'جاري الطباعة التجريبية...',
+  },
+  testPrintSuccess: {
+    fr: 'Ticket test envoyé à l’imprimante.',
+    ar: 'تم إرسال الوصل التجريبي للطابعة.',
+  },
+  testPrintError: {
+    fr: 'Erreur lors de l’impression test.',
+    ar: 'حدث خطأ أثناء الطباعة التجريبية.',
   },
 } as const;
+
+function printBrowserTestTicket(paperWidth: PrinterWidth): void {
+  if (typeof document === 'undefined') return;
+
+  const existingRoot = document.getElementById('gracias-print-root');
+  if (existingRoot) existingRoot.remove();
+  const existingPageStyle = document.getElementById('gracias-page-size');
+  if (existingPageStyle) existingPageStyle.remove();
+
+  const pageStyle = document.createElement('style');
+  pageStyle.id = 'gracias-page-size';
+  pageStyle.textContent = `@page { size: ${paperWidth} auto; margin: 0; }`;
+  document.head.appendChild(pageStyle);
+
+  const safeWidth = paperWidth === '58mm' ? '48mm' : '72mm';
+  const nowStr = new Date().toLocaleString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+  const printRoot = document.createElement('div');
+  printRoot.id = 'gracias-print-root';
+  printRoot.setAttribute('data-width', paperWidth);
+  printRoot.setAttribute('dir', 'ltr');
+  printRoot.setAttribute('lang', 'fr');
+  printRoot.innerHTML = `
+    <div class="ticket" dir="ltr" lang="fr">
+      <div class="brand">GRACIAS POS</div>
+      <div class="center meta">TEST D'IMPRESSION (${paperWidth})</div>
+      <div class="divider-solid"></div>
+      <div class="center meta">Zone d'impression : ${safeWidth}</div>
+      <div class="center meta">${nowStr}</div>
+      <div class="divider"></div>
+      <div class="footer">Alignement OK</div>
+    </div>
+  `;
+  document.body.appendChild(printRoot);
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    window.removeEventListener('afterprint', cleanup);
+    printRoot.remove();
+    pageStyle.remove();
+  };
+  window.addEventListener('afterprint', cleanup, { once: true });
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        try {
+          window.print();
+        } finally {
+          setTimeout(cleanup, 60000);
+        }
+      }, 100);
+    });
+  });
+}
 
 export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
   const [isLoading, setIsLoading] = useState(() => Boolean(supabase));
@@ -82,9 +194,60 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showSavedToast, setShowSavedToast] = useState(false);
 
-  const isElectronConnected =
-    typeof window !== 'undefined' &&
-    Boolean((window as unknown as { graciasPOS?: unknown }).graciasPOS);
+  // Electron Desktop Local Printer State
+  const posBridge = typeof window !== 'undefined' ? window.graciasPOS : undefined;
+  const isElectron = Boolean(posBridge?.isElectron);
+
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [printers, setPrinters] = useState<PosPrinterInfo[]>([]);
+  const [isLoadingPrinters, setIsLoadingPrinters] = useState(false);
+  const [selectedPrinterName, setSelectedPrinterName] = useState('');
+  const [useDriverPageSize, setUseDriverPageSize] = useState(false);
+  const [isTestingPrint, setIsTestingPrint] = useState(false);
+  const [printerNotice, setPrinterNotice] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const loadElectronPrinters = useCallback(async () => {
+    if (!posBridge?.isElectron) return;
+    setIsLoadingPrinters(true);
+    try {
+      const list = await posBridge.getPrinters();
+      setPrinters(Array.isArray(list) ? list : []);
+    } catch {
+      setPrinters([]);
+    } finally {
+      setIsLoadingPrinters(false);
+    }
+  }, [posBridge]);
+
+  useEffect(() => {
+    if (!posBridge?.isElectron) return;
+    let isMounted = true;
+
+    async function initElectronData() {
+      try {
+        const [config, version, printerList] = await Promise.all([
+          posBridge!.getConfig(),
+          posBridge!.getAppVersion(),
+          posBridge!.getPrinters(),
+        ]);
+        if (!isMounted) return;
+        setSelectedPrinterName(config.printerName ?? '');
+        setUseDriverPageSize(Boolean(config.usePrinterDefaultPageSize));
+        setAppVersion(version || null);
+        setPrinters(Array.isArray(printerList) ? printerList : []);
+      } catch {
+        // Keep defaults if bridge read fails
+      }
+    }
+
+    initElectronData();
+    return () => {
+      isMounted = false;
+    };
+  }, [posBridge]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -123,6 +286,60 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
       isMounted = false;
     };
   }, [lang]);
+
+  const showPrinterToast = (type: 'success' | 'error', message: string) => {
+    setPrinterNotice({ type, message });
+    if (type === 'success') {
+      setTimeout(() => setPrinterNotice(null), 3500);
+    }
+  };
+
+  const handleSaveLocalPrinterConfig = async (
+    nextPartial: Partial<{
+      printerName: string;
+      usePrinterDefaultPageSize: boolean;
+    }>
+  ) => {
+    if (!posBridge?.isElectron) return;
+    try {
+      const updated = await posBridge.saveConfig(nextPartial);
+      setSelectedPrinterName(updated.printerName ?? '');
+      setUseDriverPageSize(Boolean(updated.usePrinterDefaultPageSize));
+      showPrinterToast('success', SETTINGS_COPY.localConfigSaved[lang]);
+    } catch {
+      showPrinterToast('error', SETTINGS_COPY.localConfigError[lang]);
+    }
+  };
+
+  const handleTestPrint = async () => {
+    if (isTestingPrint) return;
+    setPrinterNotice(null);
+
+    if (!posBridge?.isElectron) {
+      printBrowserTestTicket(printerWidth);
+      return;
+    }
+
+    setIsTestingPrint(true);
+    try {
+      const res = await posBridge.printTest(printerWidth);
+      if (res.ok) {
+        showPrinterToast('success', SETTINGS_COPY.testPrintSuccess[lang]);
+      } else {
+        showPrinterToast(
+          'error',
+          res.error || SETTINGS_COPY.testPrintError[lang]
+        );
+      }
+    } catch (err) {
+      showPrinterToast(
+        'error',
+        err instanceof Error ? err.message : SETTINGS_COPY.testPrintError[lang]
+      );
+    } finally {
+      setIsTestingPrint(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -321,7 +538,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
         </button>
       </form>
 
-      {/* Read-only Electron Thermal Printer Status Card */}
+      {/* Electron Desktop Printer Selector & Test Ticket Card */}
       <section className="rounded-2xl border border-[#EBEBE8] bg-white p-5 shadow-[0_1px_4px_rgba(17,17,17,0.03)] sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
@@ -329,30 +546,161 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
               <Printer className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-display text-sm font-extrabold text-[#111111]">
-                {SETTINGS_COPY.electronCardTitle[lang]}
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-display text-sm font-extrabold text-[#111111]">
+                  {SETTINGS_COPY.electronCardTitle[lang]}
+                </h3>
+                {isElectron && appVersion && (
+                  <span
+                    dir="ltr"
+                    className="rounded-full bg-[#F7F7F5] px-2 py-0.5 font-mono text-[10px] font-bold text-[#666663]"
+                  >
+                    v{appVersion}
+                  </span>
+                )}
+              </div>
               <p className="mt-1 inline-flex items-center gap-2 text-xs font-medium text-[#666663]">
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    isElectronConnected ? 'bg-[#16A34A]' : 'bg-[#D92323]'
+                    isElectron ? 'bg-[#16A34A]' : 'bg-[#666663]'
                   }`}
                 />
-                {isElectronConnected
-                  ? SETTINGS_COPY.electronConnected[lang]
-                  : SETTINGS_COPY.electronWebPreview[lang]}
+                <span
+                  className={
+                    isElectron
+                      ? 'font-bold text-[#16A34A]'
+                      : 'font-semibold text-[#666663]'
+                  }
+                >
+                  {isElectron
+                    ? SETTINGS_COPY.electronConnected[lang]
+                    : SETTINGS_COPY.electronWebPreview[lang]}
+                </span>
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            disabled
-            className="rounded-full border border-[#EBEBE8] bg-[#F7F7F5] px-4 py-2 text-xs font-bold text-[#666663] opacity-75 cursor-not-allowed"
+            disabled={isTestingPrint}
+            onClick={() => void handleTestPrint()}
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-[#EBEBE8] bg-[#111111] px-4 py-2 text-xs font-bold text-white transition-transform hover:bg-[#111111]/90 active:scale-[0.98] disabled:opacity-60"
           >
-            {SETTINGS_COPY.testPrintBtn[lang]}
+            {isTestingPrint ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>{SETTINGS_COPY.testPrinting[lang]}</span>
+              </>
+            ) : (
+              <>
+                <Printer className="h-3.5 w-3.5" />
+                <span>{SETTINGS_COPY.testPrintBtn[lang]}</span>
+              </>
+            )}
           </button>
         </div>
+
+        {/* Desktop-only Printer Selector & Driver Page Size Toggle */}
+        {isElectron && (
+          <div className="mt-5 space-y-4 border-t border-[#EBEBE8] pt-4">
+            <div>
+              <label
+                htmlFor="local-printer-select"
+                className="block text-xs font-bold uppercase tracking-wider text-[#111111]"
+              >
+                {SETTINGS_COPY.printerSelectLabel[lang]}
+              </label>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <select
+                  id="local-printer-select"
+                  value={selectedPrinterName}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSelectedPrinterName(next);
+                    void handleSaveLocalPrinterConfig({ printerName: next });
+                  }}
+                  className="min-w-[240px] flex-1 rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-2.5 text-xs font-bold text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+                >
+                  <option value="">
+                    {SETTINGS_COPY.defaultSystemPrinter[lang]}
+                  </option>
+                  {printers.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.displayName || p.name}
+                      {p.isDefault ? ' ★' : ''}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  disabled={isLoadingPrinters}
+                  onClick={() => void loadElectronPrinters()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#EBEBE8] bg-white px-3.5 py-2.5 text-xs font-bold text-[#111111] hover:border-[#111111] disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${
+                      isLoadingPrinters ? 'animate-spin' : ''
+                    }`}
+                  />
+                  <span>{SETTINGS_COPY.refreshPrinters[lang]}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 border-t border-[#EBEBE8] pt-4">
+              <div>
+                <p className="text-sm font-bold text-[#111111]">
+                  {SETTINGS_COPY.driverPageSizeLabel[lang]}
+                </p>
+                <p className="mt-0.5 text-xs text-[#666663]">
+                  {SETTINGS_COPY.driverPageSizeHint[lang]}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={useDriverPageSize}
+                onClick={() => {
+                  const next = !useDriverPageSize;
+                  setUseDriverPageSize(next);
+                  void handleSaveLocalPrinterConfig({
+                    usePrinterDefaultPageSize: next,
+                  });
+                }}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                  useDriverPageSize ? 'bg-[#111111]' : 'bg-[#EBEBE8]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                    useDriverPageSize
+                      ? 'translate-x-6 rtl:-translate-x-6'
+                      : 'translate-x-1 rtl:-translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {printerNotice && (
+          <div
+            className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold ${
+              printerNotice.type === 'success'
+                ? 'border-[#16A34A]/25 bg-[#F7F7F5] text-[#111111]'
+                : 'border-[#D92323]/30 bg-[#D92323]/5 text-[#D92323]'
+            }`}
+          >
+            {printerNotice.type === 'success' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#D92323]" />
+            )}
+            <span>{printerNotice.message}</span>
+          </div>
+        )}
       </section>
     </div>
   );

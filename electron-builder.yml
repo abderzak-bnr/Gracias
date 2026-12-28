@@ -1,0 +1,28 @@
+appId: com.gracias.pos
+productName: Gracias POS
+directories:
+  buildResources: build
+  output: release
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - "!src/**/*"
+  - "!.env*"
+  - "!release/**/*"
+  - "!public/**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.png
+  signExecutable: false
+  forceCodeSigning: false
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Gracias POS
+  artifactName: Gracias-POS-Setup-${version}.exe

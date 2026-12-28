@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Bike,
   Check,
   CheckCircle2,
@@ -79,6 +80,10 @@ const POS_COPY = {
     fr: 'Impossible d’enregistrer la commande.',
     ar: 'تعذر حفظ الطلب.',
   },
+  printErrorPrefix: {
+    fr: 'Commande enregistrée, mais erreur d’impression :',
+    ar: 'تم حفظ الطلب، لكن تعذرت الطباعة:',
+  },
 } as const;
 
 export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
@@ -107,6 +112,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [printErrorMsg, setPrintErrorMsg] = useState<string | null>(null);
   const [successOrderNum, setSuccessOrderNum] = useState<string | null>(null);
 
   useEffect(() => {
@@ -359,6 +365,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
 
     setIsSubmitting(true);
     setErrorMsg(null);
+    setPrintErrorMsg(null);
     setSuccessOrderNum(null);
 
     const snapshotItems: AdminOrderItem[] = ticket.map((l) => ({
@@ -402,13 +409,23 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
       const savedOrder = data as AdminOrder;
 
       if (shouldPrint) {
-        await printOrderTickets(savedOrder, storeSettings);
-        const printedAt = new Date().toISOString();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (supabase as any)
-          .from('orders')
-          .update({ printed_at: printedAt })
-          .eq('id', savedOrder.id);
+        try {
+          await printOrderTickets(savedOrder, storeSettings);
+          const printedAt = new Date().toISOString();
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          await (supabase as any)
+            .from('orders')
+            .update({ printed_at: printedAt })
+            .eq('id', savedOrder.id);
+        } catch (printErr) {
+          const reason =
+            printErr instanceof Error
+              ? printErr.message
+              : 'Erreur d’impression';
+          setPrintErrorMsg(
+            `${savedOrder.order_number} · ${POS_COPY.printErrorPrefix[lang]} ${reason}`
+          );
+        }
       }
 
       setTicket([]);
@@ -776,6 +793,23 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({ lang, storeSettings }) => {
             <p className="rounded-xl bg-[#D92323]/5 px-3 py-2 text-xs font-semibold text-[#D92323]">
               {errorMsg}
             </p>
+          )}
+
+          {printErrorMsg && (
+            <div className="flex items-start justify-between gap-2 rounded-xl border border-[#D92323]/30 bg-[#D92323]/5 px-3 py-2 text-xs font-bold text-[#D92323]">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{printErrorMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrintErrorMsg(null)}
+                aria-label={POS_COPY.cancel[lang]}
+                className="shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           )}
 
           {successOrderNum && (
