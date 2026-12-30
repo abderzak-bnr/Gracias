@@ -4,6 +4,7 @@ import {
   CATEGORIES,
   COMMON_SUPPLEMENTS,
   MENU_ITEMS,
+  isDrinkOrDessertCategory,
   type MenuCategory,
   type MenuItem,
   type SupplementOption,
@@ -53,19 +54,25 @@ function mapCategoryRow(row: CategoryRow): MenuCategory {
 function mapMenuItemRow(
   row: MenuItemRow,
   categorySlugById: Map<string, string>,
+  noSupCategoryIds: Set<string>,
   supplementsById: Map<string, SupplementOption>,
   allSupplements: SupplementOption[]
 ): MenuItem {
+  const hideSupplements = Boolean(
+    row.category_id && noSupCategoryIds.has(row.category_id)
+  );
   let resolvedSupplements: SupplementOption[] | undefined;
 
-  if (Array.isArray(row.supplement_ids) && row.supplement_ids.length > 0) {
-    resolvedSupplements = row.supplement_ids
-      .map((id) => supplementsById.get(id))
-      .filter((s): s is SupplementOption => Boolean(s));
-  } else if (row.category_id) {
-    const slug = categorySlugById.get(row.category_id);
-    if (slug && SAVORY_CATEGORIES.has(slug)) {
-      resolvedSupplements = allSupplements;
+  if (!hideSupplements) {
+    if (Array.isArray(row.supplement_ids) && row.supplement_ids.length > 0) {
+      resolvedSupplements = row.supplement_ids
+        .map((id) => supplementsById.get(id))
+        .filter((s): s is SupplementOption => Boolean(s));
+    } else if (row.category_id) {
+      const slug = categorySlugById.get(row.category_id);
+      if (slug && SAVORY_CATEGORIES.has(slug)) {
+        resolvedSupplements = allSupplements;
+      }
     }
   }
 
@@ -80,6 +87,7 @@ function mapMenuItemRow(
     image: typeof row.image_url === 'string' ? row.image_url.trim() : '',
     isAvailable: Boolean(row.is_available),
     isSide: Boolean(row.is_side),
+    hideSupplements,
     isChefChoice: Boolean(row.is_chef_choice),
     chefNote:
       row.chef_note_fr || row.chef_note_ar
@@ -354,7 +362,10 @@ export function useMenuData(): UseMenuDataResult {
     if (useFallback) {
       return {
         categories: CATEGORIES,
-        items: MENU_ITEMS,
+        items: MENU_ITEMS.map((item) => ({
+          ...item,
+          hideSupplements: isDrinkOrDessertCategory(item.categoryId),
+        })),
         bestSellerIds: [...BEST_SELLER_STRIP_IDS],
         insideExtras: Object.values(COMMON_SUPPLEMENTS),
         sideItems: [],
@@ -408,8 +419,16 @@ export function useMenuData(): UseMenuDataResult {
     );
 
     const categorySlugById = new Map<string, string>();
+    const noSupCategoryIds = new Set<string>();
     for (const cat of categoryRows) {
       categorySlugById.set(cat.id, cat.slug);
+      if (
+        isDrinkOrDessertCategory(cat.slug) ||
+        isDrinkOrDessertCategory(cat.name_fr) ||
+        isDrinkOrDessertCategory(cat.name_ar)
+      ) {
+        noSupCategoryIds.add(cat.id);
+      }
     }
 
     // Keep all categories; App filters out any category with 0 non-internal items
@@ -417,7 +436,13 @@ export function useMenuData(): UseMenuDataResult {
     const liveItems = itemRows
       .filter((row) => !row.is_supplement)
       .map((row) =>
-        mapMenuItemRow(row, categorySlugById, supplementsById, insideExtras)
+        mapMenuItemRow(
+          row,
+          categorySlugById,
+          noSupCategoryIds,
+          supplementsById,
+          insideExtras
+        )
       )
       .sort(
         (a, b) =>
@@ -427,7 +452,13 @@ export function useMenuData(): UseMenuDataResult {
     const sideItems = itemRows
       .filter((row) => !row.is_supplement && Boolean(row.is_side))
       .map((row) =>
-        mapMenuItemRow(row, categorySlugById, supplementsById, insideExtras)
+        mapMenuItemRow(
+          row,
+          categorySlugById,
+          noSupCategoryIds,
+          supplementsById,
+          insideExtras
+        )
       )
       .sort(
         (a, b) =>

@@ -29,7 +29,9 @@ export const MenuCard: React.FC<MenuCardProps> = ({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [selectedSize, setSelectedSize] = useState<'M' | 'L' | 'XL' | undefined>(
-    () => item.sizes?.[0]?.label
+    () =>
+      item.sizes?.find((s) => s.label.toUpperCase() === 'M')?.label ??
+      item.sizes?.[0]?.label
   );
   const isSoldOut = item.isAvailable === false;
   const showImage = Boolean(item.image) && failedUrl !== item.image;

@@ -47,7 +47,10 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
 }) => {
   const [quantity, setQuantity] = useState(1);
   const [selectedSize, setSelectedSize] = useState<'M' | 'L' | 'XL' | undefined>(
-    () => initialSize ?? item.sizes?.[0]?.label
+    () =>
+      initialSize ??
+      item.sizes?.find((s) => s.label.toUpperCase() === 'M')?.label ??
+      item.sizes?.[0]?.label
   );
   const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [selectedSideIds, setSelectedSideIds] = useState<string[]>([]);
@@ -61,9 +64,10 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
   const showImage = Boolean(item.image) && failedUrl !== item.image;
   const trimmedDesc = item.description?.[lang]?.trim() ?? '';
   const isSideDish = Boolean(item.isSide);
+  const hideUpsells = isSideDish || Boolean(item.hideSupplements);
 
   const sortedInsideExtras = useMemo(() => {
-    if (isSideDish) return [];
+    if (hideUpsells) return [];
     const sourceList =
       insideExtras !== undefined ? insideExtras : (item.supplements ?? []);
     return [...sourceList].sort(
@@ -71,14 +75,14 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
         Number(b.isAvailable !== false) - Number(a.isAvailable !== false) ||
         (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
     );
-  }, [isSideDish, insideExtras, item.supplements]);
+  }, [hideUpsells, insideExtras, item.supplements]);
 
   const sortedSides = useMemo(() => {
-    if (isSideDish || !sideItems || sideItems.length === 0) return [];
+    if (hideUpsells || !sideItems || sideItems.length === 0) return [];
     return [...sideItems].sort(
       (a, b) => Number(b.isAvailable !== false) - Number(a.isAvailable !== false)
     );
-  }, [isSideDish, sideItems]);
+  }, [hideUpsells, sideItems]);
 
   const toggleExtra = (id: string) => {
     setSelectedExtraIds((prev) =>

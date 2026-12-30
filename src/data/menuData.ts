@@ -33,10 +33,24 @@ export interface MenuItem {
   image: string;
   isAvailable?: boolean;
   isSide?: boolean;
+  hideSupplements?: boolean;
   isChefChoice?: boolean;
   chefNote?: LocalizedText;
   isSpicy?: boolean;
   supplements?: SupplementOption[];
+}
+
+export function isDrinkOrDessertCategory(text?: string | null): boolean {
+  if (!text) return false;
+  const normalized = text.trim().toLowerCase();
+  return (
+    normalized.includes('boisson') ||
+    normalized.includes('drink') ||
+    normalized.includes('dessert') ||
+    normalized.includes('مشروب') ||
+    normalized.includes('تحلي') ||
+    normalized.includes('حلويات')
+  );
 }
 
 export interface MenuCategory {

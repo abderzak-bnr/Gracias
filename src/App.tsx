@@ -488,7 +488,16 @@ export function App() {
               items={menuItems}
               bestSellerIds={bestSellerIds}
               orderItems={orderItems}
-              onSelect={(item) => setModalSelection({ item })}
+              onSelect={(item) => {
+                if (
+                  item.hideSupplements &&
+                  (!item.sizes || item.sizes.length === 0)
+                ) {
+                  handleQuickAdd(item);
+                  return;
+                }
+                setModalSelection({ item });
+              }}
               onQuickAdd={(item) => handleQuickAdd(item)}
               onQuickRemove={(item) => handleQuickRemove(item)}
             />
@@ -544,9 +553,16 @@ export function App() {
                           item={item}
                           lang={lang}
                           orderItems={orderItems}
-                          onSelect={(selected, initialSize) =>
-                            setModalSelection({ item: selected, initialSize })
-                          }
+                          onSelect={(selected, initialSize) => {
+                            if (
+                              selected.hideSupplements &&
+                              (!selected.sizes || selected.sizes.length === 0)
+                            ) {
+                              handleQuickAdd(selected, initialSize);
+                              return;
+                            }
+                            setModalSelection({ item: selected, initialSize });
+                          }}
                           onQuickAdd={handleQuickAdd}
                           onQuickRemove={handleQuickRemove}
                         />

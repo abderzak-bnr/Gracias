@@ -14,6 +14,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
+import { isDrinkOrDessertCategory } from '../../data/menuData';
 import { formatOrderItemLine } from '../../lib/orderFormat';
 import {
   enqueueOfflineOrder,
@@ -1020,13 +1021,25 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
 
       {/* Size & Visual Add-Ons Customize Modal */}
       {customizeItem && (() => {
+        const matchedCategory = customizeItem.category_id
+          ? categories.find((c) => c.id === customizeItem.category_id)
+          : undefined;
+        const hideUpsellsForItem = Boolean(
+          customizeItem.is_side ||
+            (matchedCategory &&
+              (isDrinkOrDessertCategory(matchedCategory.slug) ||
+                isDrinkOrDessertCategory(matchedCategory.name_fr) ||
+                isDrinkOrDessertCategory(matchedCategory.name_ar)))
+        );
         const selectedSizePrice =
           customizeItem.sizes?.find((s) => s.label === modalSize)?.price ??
           Number(customizeItem.price);
-        const extrasTotal = insideExtras
-          .filter((e) => e.is_available && modalSupIds.includes(e.id))
-          .reduce((sum, e) => sum + Number(e.price), 0);
-        const sidesTotal = !customizeItem.is_side
+        const extrasTotal = hideUpsellsForItem
+          ? 0
+          : insideExtras
+              .filter((e) => e.is_available && modalSupIds.includes(e.id))
+              .reduce((sum, e) => sum + Number(e.price), 0);
+        const sidesTotal = !hideUpsellsForItem
           ? outsideSides
               .filter((s) => s.is_available && modalSideIds.includes(s.id))
               .reduce((sum, s) => sum + Number(s.price), 0)
@@ -1150,8 +1163,8 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
                   </div>
                 )}
 
-                {/* Section 1: Inside Extras */}
-                {insideExtras.length > 0 && (
+                {/* Section 1: Inside Extras (hidden for Drinks, Desserts & Sides) */}
+                {!hideUpsellsForItem && insideExtras.length > 0 && (
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-[#111111]">
                       {POS_COPY.extrasInsideLabel[lang]}
@@ -1173,8 +1186,8 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
                   </div>
                 )}
 
-                {/* Section 2: Outside Sides (only when customizing a non-side item) */}
-                {!customizeItem.is_side && outsideSides.length > 0 && (
+                {/* Section 2: Outside Sides (only when customizing a non-side, non-drink/dessert item) */}
+                {!hideUpsellsForItem && outsideSides.length > 0 && (
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-[#111111]">
                       {POS_COPY.sidesOutsideLabel[lang]}

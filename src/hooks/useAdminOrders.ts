@@ -11,6 +11,17 @@ import type {
   AdminStoreSettings,
 } from '../types/admin';
 
+const POS_SOUND_STORAGE_KEY = 'pos_sound_enabled';
+
+function loadInitialSoundEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(POS_SOUND_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 function playChimeTone(ctx: AudioContext) {
   try {
     if (ctx.state === 'suspended') {
@@ -55,38 +66,83 @@ export function useAdminOrders() {
     );
   });
   const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(supabase));
-  const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(false);
+  const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(
+    loadInitialSoundEnabled
+  );
 
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const soundEnabledRef = useRef<boolean>(false);
+  const soundEnabledRef = useRef<boolean>(isSoundEnabled);
+  const seenOrderIdsRef = useRef<Set<string>>(new Set());
+  const hasSeededOrdersRef = useRef<boolean>(false);
 
   useEffect(() => {
     soundEnabledRef.current = isSoundEnabled;
   }, [isSoundEnabled]);
 
-  const triggerChime = useCallback(() => {
-    if (!soundEnabledRef.current || !audioCtxRef.current) return;
-    playChimeTone(audioCtxRef.current);
+  const ensureAudioContext = useCallback((): AudioContext | null => {
+    if (typeof window === 'undefined') return null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new AudioCtx();
+    }
+    if (audioCtxRef.current.state === 'suspended') {
+      void audioCtxRef.current.resume().catch(() => {});
+    }
+    return audioCtxRef.current;
   }, []);
+
+  // If persisted sound is ON, unlock AudioContext automatically on first user gesture anywhere
+  useEffect(() => {
+    if (!isSoundEnabled || typeof window === 'undefined') return;
+
+    const unlock = () => {
+      const ctx = ensureAudioContext();
+      if (ctx && ctx.state === 'running') {
+        window.removeEventListener('pointerdown', unlock);
+        window.removeEventListener('keydown', unlock);
+        window.removeEventListener('click', unlock);
+      }
+    };
+
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    window.addEventListener('click', unlock, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      window.removeEventListener('click', unlock);
+    };
+  }, [isSoundEnabled, ensureAudioContext]);
+
+  const triggerChime = useCallback(() => {
+    if (!soundEnabledRef.current) return;
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+    playChimeTone(ctx);
+  }, [ensureAudioContext]);
 
   const toggleSound = useCallback(() => {
     setIsSoundEnabled((prev) => {
       const next = !prev;
-      if (next && typeof window !== 'undefined') {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext })
-            .webkitAudioContext;
-        if (AudioCtx) {
-          if (!audioCtxRef.current) {
-            audioCtxRef.current = new AudioCtx();
-          }
-          playChimeTone(audioCtxRef.current);
+      try {
+        window.localStorage.setItem(POS_SOUND_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      if (next) {
+        const ctx = ensureAudioContext();
+        if (ctx) {
+          playChimeTone(ctx);
         }
       }
       return next;
     });
-  }, []);
+  }, [ensureAudioContext]);
 
   const fetchOrdersSnapshot = useCallback(async () => {
     if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
@@ -109,7 +165,12 @@ export function useAdminOrders() {
       ]);
 
       if (!ordersRes.error && Array.isArray(ordersRes.data)) {
-        setOrders(ordersRes.data as AdminOrder[]);
+        const fetched = ordersRes.data as AdminOrder[];
+        for (const ord of fetched) {
+          seenOrderIdsRef.current.add(ord.id);
+        }
+        hasSeededOrdersRef.current = true;
+        setOrders(fetched);
       }
       if (!settingsRes.error && settingsRes.data) {
         const nextSettings: AdminStoreSettings = {
@@ -152,8 +213,11 @@ export function useAdminOrders() {
         (payload) => {
           const next = payload.new as AdminOrder;
           setOrders((prev) => [next, ...prev.filter((o) => o.id !== next.id)]);
-          if (next.status === 'pending') {
-            triggerChime();
+          if (!seenOrderIdsRef.current.has(next.id)) {
+            seenOrderIdsRef.current.add(next.id);
+            if (hasSeededOrdersRef.current && next.status === 'pending') {
+              triggerChime();
+            }
           }
         }
       )
@@ -209,19 +273,6 @@ export function useAdminOrders() {
     () => orders.filter((o) => o.status === 'pending').length,
     [orders]
   );
-
-  // Repeat alert every 15s while unaccepted pending orders exist
-  useEffect(() => {
-    if (!isSoundEnabled || pendingCount === 0) return;
-
-    const timer = setInterval(() => {
-      if (soundEnabledRef.current && audioCtxRef.current) {
-        playChimeTone(audioCtxRef.current);
-      }
-    }, 15000);
-
-    return () => clearInterval(timer);
-  }, [isSoundEnabled, pendingCount]);
 
   const updateOrderStatus = useCallback(
     async (
