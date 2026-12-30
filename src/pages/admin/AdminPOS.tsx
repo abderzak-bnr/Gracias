@@ -276,8 +276,8 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
     item: AdminMenuItem
   ): 'M' | 'L' | 'XL' | null => {
     if (!item.sizes || item.sizes.length === 0) return null;
-    const lSize = item.sizes.find((s) => s.label.toUpperCase() === 'L');
-    return (lSize ?? item.sizes[0]).label;
+    const mSize = item.sizes.find((s) => s.label.toUpperCase() === 'M');
+    return (mSize ?? item.sizes[0]).label;
   };
 
   const getActiveSize = (item: AdminMenuItem): 'M' | 'L' | 'XL' | null => {

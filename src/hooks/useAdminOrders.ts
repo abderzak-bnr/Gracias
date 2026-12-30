@@ -11,14 +11,19 @@ import type {
   AdminStoreSettings,
 } from '../types/admin';
 
-const POS_SOUND_STORAGE_KEY = 'pos_sound_enabled';
+const SOUND_STORAGE_KEY = 'soundEnabled';
 
 function loadInitialSoundEnabled(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined') return true;
   try {
-    return window.localStorage.getItem(POS_SOUND_STORAGE_KEY) === 'true';
+    const saved = window.localStorage.getItem(SOUND_STORAGE_KEY);
+    if (saved === null) {
+      window.localStorage.setItem(SOUND_STORAGE_KEY, 'true');
+      return true;
+    }
+    return saved !== 'false';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -95,9 +100,11 @@ export function useAdminOrders() {
     return audioCtxRef.current;
   }, []);
 
-  // If persisted sound is ON, unlock AudioContext automatically on first user gesture anywhere
+  // Initialize & unlock AudioContext when sound is enabled
   useEffect(() => {
     if (!isSoundEnabled || typeof window === 'undefined') return;
+
+    ensureAudioContext();
 
     const unlock = () => {
       const ctx = ensureAudioContext();
@@ -119,18 +126,22 @@ export function useAdminOrders() {
     };
   }, [isSoundEnabled, ensureAudioContext]);
 
-  const triggerChime = useCallback(() => {
-    if (!soundEnabledRef.current) return;
-    const ctx = ensureAudioContext();
-    if (!ctx) return;
-    playChimeTone(ctx);
-  }, [ensureAudioContext]);
+  const triggerChimeForNewOrders = useCallback(
+    (newOrders: AdminOrder[]) => {
+      if (!newOrders || newOrders.length === 0) return;
+      if (!soundEnabledRef.current) return;
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+      playChimeTone(ctx);
+    },
+    [ensureAudioContext]
+  );
 
   const toggleSound = useCallback(() => {
     setIsSoundEnabled((prev) => {
       const next = !prev;
       try {
-        window.localStorage.setItem(POS_SOUND_STORAGE_KEY, String(next));
+        window.localStorage.setItem(SOUND_STORAGE_KEY, String(next));
       } catch {
         // Ignore storage errors
       }
@@ -212,11 +223,16 @@ export function useAdminOrders() {
         { event: 'INSERT', schema: 'public', table: 'orders' },
         (payload) => {
           const next = payload.new as AdminOrder;
+          if (!next || !next.id) return;
           setOrders((prev) => [next, ...prev.filter((o) => o.id !== next.id)]);
+          if (!hasSeededOrdersRef.current) {
+            seenOrderIdsRef.current.add(next.id);
+            return;
+          }
           if (!seenOrderIdsRef.current.has(next.id)) {
             seenOrderIdsRef.current.add(next.id);
-            if (hasSeededOrdersRef.current && next.status === 'pending') {
-              triggerChime();
+            if (next.status === 'pending') {
+              triggerChimeForNewOrders([next]);
             }
           }
         }
@@ -267,7 +283,7 @@ export function useAdminOrders() {
       isMounted = false;
       client.removeChannel(channel);
     };
-  }, [fetchOrdersSnapshot, triggerChime]);
+  }, [fetchOrdersSnapshot, triggerChimeForNewOrders]);
 
   const pendingCount = useMemo(
     () => orders.filter((o) => o.status === 'pending').length,

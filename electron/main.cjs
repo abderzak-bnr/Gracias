@@ -402,6 +402,7 @@ function createMainWindow() {
       allowRunningInsecureContent: false,
       webviewTag: false,
       devTools: !app.isPackaged,
+      autoplayPolicy: 'no-user-gesture-required',
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
