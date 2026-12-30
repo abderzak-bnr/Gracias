@@ -12,6 +12,7 @@ interface HeaderProps {
   onToggleSearch: () => void;
   isAcceptingOrders?: boolean;
   tableNumber?: string;
+  isDeliveryMode?: boolean;
   hasOrderHistory?: boolean;
   onOpenHistory?: () => void;
 }
@@ -25,6 +26,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleSearch,
   isAcceptingOrders = true,
   tableNumber,
+  isDeliveryMode = false,
   hasOrderHistory = false,
   onOpenHistory,
 }) => {
@@ -78,6 +80,12 @@ export const Header: React.FC<HeaderProps> = ({
               {formattedTable && (
                 <span className="inline-flex items-center rounded-full bg-[#111111] px-2 py-0.5 text-[10px] font-bold text-white">
                   {UI_COPY.tableBadge[lang]} {formattedTable}
+                </span>
+              )}
+
+              {!formattedTable && isDeliveryMode && (
+                <span className="inline-flex items-center rounded-full bg-[#D92323] px-2 py-0.5 text-[10px] font-bold text-white">
+                  {lang === 'fr' ? 'Livraison' : 'توصيل'}
                 </span>
               )}
             </div>

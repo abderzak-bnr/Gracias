@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Save,
 } from 'lucide-react';
+import { AdminQrGenerator } from '../../components/admin/AdminQrGenerator';
 import { supabase } from '../../lib/supabase';
 import type { AdminLanguage, PrinterWidth } from '../../types/admin';
 import type { PosPrinterInfo } from '../../types/electron';
@@ -721,6 +722,9 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
           </div>
         )}
       </section>
+
+      {/* QR Code Generator for Tables (1..6) & Delivery */}
+      <AdminQrGenerator lang={lang} />
     </div>
   );
 };

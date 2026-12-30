@@ -36,6 +36,7 @@ interface OrderDrawerProps {
   isOpen: boolean;
   activeTab: OrderDrawerTab;
   deliveryFee?: number;
+  lockedMode?: FulfillmentMode;
   isAcceptingOrders?: boolean;
   isSubmitting?: boolean;
   submitError?: string | null;
@@ -128,6 +129,7 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
   isOpen,
   activeTab,
   deliveryFee = DELIVERY_FEE,
+  lockedMode,
   isAcceptingOrders = true,
   isSubmitting = false,
   submitError = null,
@@ -140,7 +142,9 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
   onViewReceipt,
   onReorder,
 }) => {
-  const [fulfillment, setFulfillment] = useState<FulfillmentMode>('dine-in');
+  const [fulfillment, setFulfillment] = useState<FulfillmentMode>(
+    () => lockedMode ?? 'dine-in'
+  );
   const [tableNumber, setTableNumber] = useState<string>(getInitialTableFromUrl);
   const [phone, setPhone] = useState<string>(() => getSavedDelivery().phone);
   const [address, setAddress] = useState<string>(
@@ -436,65 +440,88 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                           ))}
                         </div>
 
-                        {/* Fulfillment Selector: Sur place / Livraison */}
+                        {/* Fulfillment Selector: Locked QR Mode OR Free Choice */}
                         <div className="pt-1">
-                          <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F7F7F5] p-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setFulfillment('dine-in');
-                                setPhoneError('');
-                                setAddressError('');
-                              }}
-                              className={`flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold transition-colors ${
-                                fulfillment === 'dine-in'
-                                  ? 'bg-[#D92323] text-white shadow-xs'
-                                  : 'text-[#666666] hover:text-[#111111]'
-                              }`}
-                            >
-                              <Utensils className="h-3.5 w-3.5" />
-                              {DRAWER_COPY.dineIn[lang]}
-                            </button>
+                          {lockedMode === 'dine-in' ? (
+                            <div className="flex items-center justify-between rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-2.5 text-xs font-bold text-[#111111]">
+                              <span className="inline-flex items-center gap-2">
+                                <Utensils className="h-3.5 w-3.5 text-[#D92323]" />
+                                {DRAWER_COPY.dineIn[lang]}
+                              </span>
+                              <span className="rounded-full bg-[#111111] px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                                {DRAWER_COPY.tableTag[lang]} {tableNumber}
+                              </span>
+                            </div>
+                          ) : lockedMode === 'delivery' ? (
+                            <div className="flex items-center gap-2 rounded-xl border border-[#D92323]/20 bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-bold text-[#D92323]">
+                              <Bike className="h-4 w-4 shrink-0" />
+                              <span>
+                                {lang === 'fr'
+                                  ? 'Commande en livraison'
+                                  : 'طلب توصيل'}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F7F7F5] p-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFulfillment('dine-in');
+                                  setPhoneError('');
+                                  setAddressError('');
+                                }}
+                                className={`flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold transition-colors ${
+                                  fulfillment === 'dine-in'
+                                    ? 'bg-[#D92323] text-white shadow-xs'
+                                    : 'text-[#666666] hover:text-[#111111]'
+                                }`}
+                              >
+                                <Utensils className="h-3.5 w-3.5" />
+                                {DRAWER_COPY.dineIn[lang]}
+                              </button>
 
-                            <button
-                              type="button"
-                              onClick={() => setFulfillment('delivery')}
-                              className={`flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold transition-colors ${
-                                fulfillment === 'delivery'
-                                  ? 'bg-[#D92323] text-white shadow-xs'
-                                  : 'text-[#666666] hover:text-[#111111]'
-                              }`}
-                            >
-                              <Bike className="h-3.5 w-3.5" />
-                              {DRAWER_COPY.delivery[lang]}
-                            </button>
-                          </div>
+                              <button
+                                type="button"
+                                onClick={() => setFulfillment('delivery')}
+                                className={`flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold transition-colors ${
+                                  fulfillment === 'delivery'
+                                    ? 'bg-[#D92323] text-white shadow-xs'
+                                    : 'text-[#666666] hover:text-[#111111]'
+                                }`}
+                              >
+                                <Bike className="h-3.5 w-3.5" />
+                                {DRAWER_COPY.delivery[lang]}
+                              </button>
+                            </div>
+                          )}
 
                           {/* Conditional Fulfillment Inputs */}
                           <AnimatePresence mode="wait" initial={false}>
                             {fulfillment === 'dine-in' ? (
-                              <motion.div
-                                key="dine-in-fields"
-                                initial={{ opacity: 0, y: 4 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -4 }}
-                                transition={{ duration: 0.15 }}
-                                className="mt-2.5"
-                              >
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  maxLength={20}
-                                  value={tableNumber}
-                                  onChange={(e) =>
-                                    setTableNumber(e.target.value)
-                                  }
-                                  placeholder={
-                                    DRAWER_COPY.tablePlaceholder[lang]
-                                  }
-                                  className="w-full rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none"
-                                />
-                              </motion.div>
+                              lockedMode !== 'dine-in' && (
+                                <motion.div
+                                  key="dine-in-fields"
+                                  initial={{ opacity: 0, y: 4 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: -4 }}
+                                  transition={{ duration: 0.15 }}
+                                  className="mt-2.5"
+                                >
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    maxLength={20}
+                                    value={tableNumber}
+                                    onChange={(e) =>
+                                      setTableNumber(e.target.value)
+                                    }
+                                    placeholder={
+                                      DRAWER_COPY.tablePlaceholder[lang]
+                                    }
+                                    className="w-full rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none"
+                                  />
+                                </motion.div>
+                              )
                             ) : (
                               <motion.div
                                 key="delivery-fields"

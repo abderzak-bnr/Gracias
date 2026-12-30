@@ -76,6 +76,16 @@ export function App() {
     return new URLSearchParams(window.location.search).get('table')?.trim() ?? '';
   }, []);
 
+  const lockedOrderMode = useMemo<'dine-in' | 'delivery' | undefined>(() => {
+    if (tableNumberFromUrl) return 'dine-in';
+    if (typeof window === 'undefined') return undefined;
+    const modeParam = new URLSearchParams(window.location.search)
+      .get('mode')
+      ?.trim()
+      .toLowerCase();
+    return modeParam === 'delivery' ? 'delivery' : undefined;
+  }, [tableNumberFromUrl]);
+
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
   const isScrollingByClick = useRef(false);
 
@@ -396,6 +406,7 @@ export function App() {
         }}
         isAcceptingOrders={isAcceptingOrders}
         tableNumber={tableNumberFromUrl}
+        isDeliveryMode={lockedOrderMode === 'delivery'}
         hasOrderHistory={orderHistory.length > 0}
         onOpenHistory={() => {
           setOrderTab('history');
@@ -616,6 +627,7 @@ export function App() {
         isOpen={isOrderOpen}
         activeTab={orderTab}
         deliveryFee={deliveryFee}
+        lockedMode={lockedOrderMode}
         isAcceptingOrders={isAcceptingOrders}
         isSubmitting={isSubmittingOrder}
         submitError={orderSubmitError}
