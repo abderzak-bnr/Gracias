@@ -4,7 +4,7 @@ import {
   CATEGORIES,
   COMMON_SUPPLEMENTS,
   MENU_ITEMS,
-  isDrinkOrDessertCategory,
+  isMainDishCategory,
   type MenuCategory,
   type MenuItem,
   type SupplementOption,
@@ -27,7 +27,13 @@ import type {
   AdminStoreSettings,
 } from '../types/admin';
 
-const SAVORY_CATEGORIES = new Set(['tacos', 'burgers', 'sandwiches', 'poutines']);
+const SAVORY_CATEGORIES = new Set([
+  'tacos',
+  'burgers',
+  'sandwiches',
+  'poutines',
+  'salades',
+]);
 
 interface UseMenuDataResult {
   categories: MenuCategory[];
@@ -364,7 +370,7 @@ export function useMenuData(): UseMenuDataResult {
         categories: CATEGORIES,
         items: MENU_ITEMS.map((item) => ({
           ...item,
-          hideSupplements: isDrinkOrDessertCategory(item.categoryId),
+          hideSupplements: !isMainDishCategory(item.categoryId),
         })),
         bestSellerIds: [...BEST_SELLER_STRIP_IDS],
         insideExtras: Object.values(COMMON_SUPPLEMENTS),
@@ -422,11 +428,7 @@ export function useMenuData(): UseMenuDataResult {
     const noSupCategoryIds = new Set<string>();
     for (const cat of categoryRows) {
       categorySlugById.set(cat.id, cat.slug);
-      if (
-        isDrinkOrDessertCategory(cat.slug) ||
-        isDrinkOrDessertCategory(cat.name_fr) ||
-        isDrinkOrDessertCategory(cat.name_ar)
-      ) {
+      if (!isMainDishCategory(cat.slug, cat.name_fr, cat.name_ar)) {
         noSupCategoryIds.add(cat.id);
       }
     }

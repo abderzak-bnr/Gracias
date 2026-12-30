@@ -14,7 +14,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import { isDrinkOrDessertCategory } from '../../data/menuData';
+import { isMainDishCategory } from '../../data/menuData';
 import { formatOrderItemLine } from '../../lib/orderFormat';
 import {
   enqueueOfflineOrder,
@@ -1026,10 +1026,12 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
           : undefined;
         const hideUpsellsForItem = Boolean(
           customizeItem.is_side ||
-            (matchedCategory &&
-              (isDrinkOrDessertCategory(matchedCategory.slug) ||
-                isDrinkOrDessertCategory(matchedCategory.name_fr) ||
-                isDrinkOrDessertCategory(matchedCategory.name_ar)))
+            !matchedCategory ||
+            !isMainDishCategory(
+              matchedCategory.slug,
+              matchedCategory.name_fr,
+              matchedCategory.name_ar
+            )
         );
         const selectedSizePrice =
           customizeItem.sizes?.find((s) => s.label === modalSize)?.price ??

@@ -47,9 +47,35 @@ export function isDrinkOrDessertCategory(text?: string | null): boolean {
     normalized.includes('boisson') ||
     normalized.includes('drink') ||
     normalized.includes('dessert') ||
+    normalized.includes('suppl') ||
     normalized.includes('مشروب') ||
     normalized.includes('تحلي') ||
-    normalized.includes('حلويات')
+    normalized.includes('حلويات') ||
+    normalized.includes('إضافات')
+  );
+}
+
+export function isMainDishCategory(
+  ...labels: Array<string | null | undefined>
+): boolean {
+  const combined = labels
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .map((v) => v.trim().toLowerCase())
+    .join(' ');
+  if (!combined) return false;
+  if (isDrinkOrDessertCategory(combined)) return false;
+  return (
+    combined.includes('burger') ||
+    combined.includes('sandwich') ||
+    combined.includes('taco') ||
+    combined.includes('poutine') ||
+    combined.includes('salad') ||
+    combined.includes('برجر') ||
+    combined.includes('برغر') ||
+    combined.includes('ساندوي') ||
+    combined.includes('تاكو') ||
+    combined.includes('بوتين') ||
+    combined.includes('سلط')
   );
 }
 
