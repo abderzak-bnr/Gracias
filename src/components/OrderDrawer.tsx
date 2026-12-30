@@ -484,6 +484,7 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                                 <input
                                   type="text"
                                   inputMode="numeric"
+                                  maxLength={20}
                                   value={tableNumber}
                                   onChange={(e) =>
                                     setTableNumber(e.target.value)
@@ -507,6 +508,7 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                                   <input
                                     type="tel"
                                     dir="ltr"
+                                    maxLength={20}
                                     value={phone}
                                     onChange={(e) => {
                                       setPhone(e.target.value);
@@ -531,6 +533,7 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                                 <div>
                                   <input
                                     type="text"
+                                    maxLength={250}
                                     value={address}
                                     onChange={(e) => {
                                       setAddress(e.target.value);

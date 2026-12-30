@@ -5,8 +5,8 @@ import type {
 } from '../types/admin';
 import { formatOrderItemLine } from './orderFormat';
 
-function escapeHtml(value: string): string {
-  return value
+export function escapeHtml(value: string): string {
+  return String(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -14,9 +14,15 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function formatReceiptDate(iso: string): string {
+function safeMoney(value: unknown): number {
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? Math.round(num) : 0;
+}
+
+export function formatReceiptDate(iso: string): string {
   try {
     const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
     return d.toLocaleString('fr-FR', {
       day: '2-digit',
       month: '2-digit',
@@ -26,27 +32,28 @@ function formatReceiptDate(iso: string): string {
       hour12: false,
     });
   } catch {
-    return iso;
+    return String(iso);
   }
 }
 
-function formatReceiptTime(iso: string): string {
+export function formatReceiptTime(iso: string): string {
   try {
     const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
     return d.toLocaleTimeString('fr-FR', {
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
     });
   } catch {
-    return iso;
+    return String(iso);
   }
 }
 
-function getFulfillmentLabel(order: AdminOrder): string {
+export function getReceiptFulfillmentText(order: AdminOrder): string {
   if (order.order_type === 'dine_in') {
     return order.table_number
-      ? `SUR PLACE - Table ${escapeHtml(order.table_number)}`
+      ? `SUR PLACE - Table ${order.table_number}`
       : 'SUR PLACE';
   }
   if (order.order_type === 'delivery') {
@@ -55,7 +62,7 @@ function getFulfillmentLabel(order: AdminOrder): string {
   return 'COMPTOIR';
 }
 
-function getSourceLabel(source: string): string {
+export function getReceiptSourceLabel(source: string): string {
   return source === 'pos' ? 'CAISSE' : 'WEB';
 }
 
@@ -204,7 +211,7 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
             <span>${escapeHtml(frLine)}</span>
             ${note ? `<div class="item-note">Note : ${escapeHtml(note)}</div>` : ''}
           </div>
-          <div class="item-price">${item.line_total} DA</div>
+          <div class="item-price">${safeMoney(item.line_total)} DA</div>
         </div>
       `;
     })
@@ -228,16 +235,17 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
       `
       : '';
 
+  const deliveryFee = safeMoney(order.delivery_fee);
   const deliveryFeeRow =
-    order.delivery_fee > 0
+    deliveryFee > 0
       ? `
         <div class="row">
           <span>Sous-total</span>
-          <span>${order.subtotal} DA</span>
+          <span>${safeMoney(order.subtotal)} DA</span>
         </div>
         <div class="row">
           <span>Livraison</span>
-          <span>${order.delivery_fee} DA</span>
+          <span>${deliveryFee} DA</span>
         </div>
       `
       : '';
@@ -246,11 +254,11 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
     <div class="ticket" dir="ltr" lang="fr">
       <div class="brand">GRACIAS</div>
       <div class="store-info">Takbou / Medea · Tél : 0560 68 74 62</div>
-      <div class="center meta" style="margin-top: 2px;">Reçu Client · ${getSourceLabel(order.source)}</div>
+      <div class="center meta" style="margin-top: 2px;">Reçu Client · ${escapeHtml(getReceiptSourceLabel(order.source))}</div>
       <div class="divider-solid"></div>
       <div class="order-num">${escapeHtml(order.order_number)}</div>
-      <div class="center meta">${getFulfillmentLabel(order)}</div>
-      <div class="center meta">${formatReceiptDate(order.created_at)}</div>
+      <div class="center meta">${escapeHtml(getReceiptFulfillmentText(order))}</div>
+      <div class="center meta">${escapeHtml(formatReceiptDate(order.created_at))}</div>
       ${deliveryBlock}
       ${rejectedBlock}
       <div class="divider"></div>
@@ -259,7 +267,7 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
       ${deliveryFeeRow}
       <div class="total-row">
         <span>TOTAL</span>
-        <span>${order.total} DA</span>
+        <span>${safeMoney(order.total)} DA</span>
       </div>
       <div class="divider"></div>
       <div class="footer">
@@ -295,8 +303,8 @@ export function buildKitchenTicketBodyHtml(order: AdminOrder): string {
     <div class="ticket" dir="ltr" lang="fr">
       <div class="center meta bold">BON CUISINE</div>
       <div class="order-num">${escapeHtml(order.order_number)}</div>
-      <div class="center meta bold">${getFulfillmentLabel(order)}</div>
-      <div class="center meta">${formatReceiptTime(order.created_at)}</div>
+      <div class="center meta bold">${escapeHtml(getReceiptFulfillmentText(order))}</div>
+      <div class="center meta">${escapeHtml(formatReceiptTime(order.created_at))}</div>
       <div class="divider-solid"></div>
       ${itemsHtml}
       <div class="divider-solid"></div>
@@ -319,6 +327,7 @@ export function buildThermalDocumentHtml(
 <html lang="fr" dir="ltr">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; script-src 'none'; frame-src 'none';" />
     <title>${escapeHtml(order.order_number)}</title>
     <style>${getThermalBaseCss(paperWidth)}</style>
   </head>
@@ -327,6 +336,163 @@ export function buildThermalDocumentHtml(
     ${kitchenHtml}
   </body>
 </html>`;
+}
+
+function createEl(
+  tag: keyof HTMLElementTagNameMap,
+  className?: string,
+  text?: string
+): HTMLElement {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function buildCustomerReceiptDom(order: AdminOrder): HTMLElement {
+  const ticket = createEl('div', 'ticket');
+  ticket.setAttribute('dir', 'ltr');
+  ticket.setAttribute('lang', 'fr');
+
+  ticket.appendChild(createEl('div', 'brand', 'GRACIAS'));
+  ticket.appendChild(
+    createEl('div', 'store-info', 'Takbou / Medea · Tél : 0560 68 74 62')
+  );
+
+  const sourceMeta = createEl(
+    'div',
+    'center meta',
+    `Reçu Client · ${getReceiptSourceLabel(order.source)}`
+  );
+  sourceMeta.style.marginTop = '2px';
+  ticket.appendChild(sourceMeta);
+
+  ticket.appendChild(createEl('div', 'divider-solid'));
+  ticket.appendChild(createEl('div', 'order-num', order.order_number));
+  ticket.appendChild(
+    createEl('div', 'center meta', getReceiptFulfillmentText(order))
+  );
+  ticket.appendChild(
+    createEl('div', 'center meta', formatReceiptDate(order.created_at))
+  );
+
+  if (order.order_type === 'delivery') {
+    if (order.customer_phone) {
+      ticket.appendChild(
+        createEl('div', 'meta', `Tél : ${order.customer_phone}`)
+      );
+    }
+    if (order.delivery_address) {
+      ticket.appendChild(
+        createEl('div', 'meta', `Adresse : ${order.delivery_address}`)
+      );
+    }
+  }
+
+  if (order.status === 'rejected') {
+    const rej = createEl('div', 'status-rejected');
+    rej.appendChild(createEl('div', undefined, 'STATUT : REFUSÉE'));
+    if (order.rejection_reason) {
+      rej.appendChild(
+        createEl('div', undefined, `Motif : ${order.rejection_reason}`)
+      );
+    }
+    ticket.appendChild(rej);
+  }
+
+  ticket.appendChild(createEl('div', 'divider'));
+
+  for (const item of order.items) {
+    const row = createEl('div', 'row');
+    const nameWrap = createEl('div', 'item-name');
+    const frLine = formatOrderItemLine({
+      nameFr: item.name_fr,
+      nameAr: item.name_ar,
+      size: item.size,
+      supplements: item.supplements,
+      lang: 'fr',
+      qty: item.qty,
+    });
+    nameWrap.appendChild(createEl('span', undefined, frLine));
+    const note = (item as { note?: string }).note?.trim();
+    if (note) {
+      nameWrap.appendChild(createEl('div', 'item-note', `Note : ${note}`));
+    }
+    row.appendChild(nameWrap);
+    row.appendChild(
+      createEl('div', 'item-price', `${safeMoney(item.line_total)} DA`)
+    );
+    ticket.appendChild(row);
+  }
+
+  ticket.appendChild(createEl('div', 'divider'));
+
+  const deliveryFee = safeMoney(order.delivery_fee);
+  if (deliveryFee > 0) {
+    const subRow = createEl('div', 'row');
+    subRow.appendChild(createEl('span', undefined, 'Sous-total'));
+    subRow.appendChild(
+      createEl('span', undefined, `${safeMoney(order.subtotal)} DA`)
+    );
+    ticket.appendChild(subRow);
+
+    const feeRow = createEl('div', 'row');
+    feeRow.appendChild(createEl('span', undefined, 'Livraison'));
+    feeRow.appendChild(createEl('span', undefined, `${deliveryFee} DA`));
+    ticket.appendChild(feeRow);
+  }
+
+  const totalRow = createEl('div', 'total-row');
+  totalRow.appendChild(createEl('span', undefined, 'TOTAL'));
+  totalRow.appendChild(
+    createEl('span', undefined, `${safeMoney(order.total)} DA`)
+  );
+  ticket.appendChild(totalRow);
+
+  ticket.appendChild(createEl('div', 'divider'));
+
+  const footer = createEl('div', 'footer');
+  footer.appendChild(createEl('div', undefined, 'Merci pour votre visite !'));
+  ticket.appendChild(footer);
+
+  return ticket;
+}
+
+function buildKitchenTicketDom(order: AdminOrder): HTMLElement {
+  const ticket = createEl('div', 'ticket');
+  ticket.setAttribute('dir', 'ltr');
+  ticket.setAttribute('lang', 'fr');
+
+  ticket.appendChild(createEl('div', 'center meta bold', 'BON CUISINE'));
+  ticket.appendChild(createEl('div', 'order-num', order.order_number));
+  ticket.appendChild(
+    createEl('div', 'center meta bold', getReceiptFulfillmentText(order))
+  );
+  ticket.appendChild(
+    createEl('div', 'center meta', formatReceiptTime(order.created_at))
+  );
+  ticket.appendChild(createEl('div', 'divider-solid'));
+
+  for (const item of order.items) {
+    const wrap = createEl('div', 'kitchen-item');
+    const frLine = formatOrderItemLine({
+      nameFr: item.name_fr,
+      nameAr: item.name_ar,
+      size: item.size,
+      supplements: item.supplements,
+      lang: 'fr',
+      qty: item.qty,
+    });
+    wrap.appendChild(createEl('div', undefined, frLine));
+    const note = (item as { note?: string }).note?.trim();
+    if (note) {
+      wrap.appendChild(createEl('div', 'kitchen-note', `Note : ${note}`));
+    }
+    ticket.appendChild(wrap);
+  }
+
+  ticket.appendChild(createEl('div', 'divider-solid'));
+  return ticket;
 }
 
 export async function printOrderTickets(
@@ -345,7 +511,7 @@ export async function printOrderTickets(
   if (bridge?.printThermal) {
     const css = getThermalBaseCss(paperWidth);
     const wrap = (body: string) =>
-      `<!doctype html><html lang="fr" dir="ltr"><head><meta charset="UTF-8"><style>${css}</style></head><body dir="ltr">${body}</body></html>`;
+      `<!doctype html><html lang="fr" dir="ltr"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; script-src 'none'; frame-src 'none';"><style>${css}</style></head><body dir="ltr">${body}</body></html>`;
 
     const res = await bridge.printThermal({
       html: fullHtml,
@@ -382,11 +548,11 @@ export async function printOrderTickets(
   printRoot.setAttribute('dir', 'ltr');
   printRoot.setAttribute('lang', 'fr');
 
-  const customerBody = buildCustomerReceiptBodyHtml(order);
-  const kitchenBody = settings.print_kitchen_copy
-    ? `<div class="page-break"></div>${buildKitchenTicketBodyHtml(order)}`
-    : '';
-  printRoot.innerHTML = `${customerBody}${kitchenBody}`;
+  printRoot.appendChild(buildCustomerReceiptDom(order));
+  if (settings.print_kitchen_copy) {
+    printRoot.appendChild(createEl('div', 'page-break'));
+    printRoot.appendChild(buildKitchenTicketDom(order));
+  }
   document.body.appendChild(printRoot);
 
   let cleaned = false;

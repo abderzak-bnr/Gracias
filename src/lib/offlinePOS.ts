@@ -253,16 +253,28 @@ export function toAdminOrderPreview(q: OfflineQueuedOrder): AdminOrder {
   };
 }
 
+const OFFLINE_ADMIN_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
 export function loadOfflineAdminSession(): OfflineAdminSession | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(OFFLINE_ADMIN_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<OfflineAdminSession>;
-    if (!parsed.email) return null;
+    if (typeof parsed.email !== 'string' || !parsed.email.includes('@')) {
+      return null;
+    }
+    const verifiedTs = parsed.verifiedAt ? Date.parse(parsed.verifiedAt) : NaN;
+    if (
+      !Number.isFinite(verifiedTs) ||
+      Date.now() - verifiedTs > OFFLINE_ADMIN_SESSION_MAX_AGE_MS
+    ) {
+      window.localStorage.removeItem(OFFLINE_ADMIN_SESSION_KEY);
+      return null;
+    }
     return {
       email: parsed.email,
-      verifiedAt: parsed.verifiedAt ?? new Date().toISOString(),
+      verifiedAt: parsed.verifiedAt!,
     };
   } catch {
     return null;
@@ -301,7 +313,24 @@ export function hasLocalSupabaseAuthToken(): boolean {
       const key = window.localStorage.key(i);
       if (key && key.startsWith('sb-') && key.endsWith('-auth-token')) {
         const val = window.localStorage.getItem(key);
-        if (val && val.length > 10) return true;
+        if (!val) continue;
+        try {
+          const parsed = JSON.parse(val) as {
+            access_token?: unknown;
+            refresh_token?: unknown;
+            currentSession?: { access_token?: unknown; refresh_token?: unknown };
+          };
+          const hasToken =
+            (typeof parsed?.access_token === 'string' &&
+              parsed.access_token.length > 20) ||
+            (typeof parsed?.refresh_token === 'string' &&
+              parsed.refresh_token.length > 10) ||
+            (typeof parsed?.currentSession?.access_token === 'string' &&
+              parsed.currentSession.access_token.length > 20);
+          if (hasToken) return true;
+        } catch {
+          // Ignore malformed token entries
+        }
       }
     }
   } catch {

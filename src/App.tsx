@@ -314,13 +314,27 @@ export function App() {
           }
         );
 
+        const authoritativeSubtotal =
+          typeof result.subtotal === 'number' && Number.isFinite(result.subtotal)
+            ? result.subtotal
+            : subtotal;
+        const authoritativeDeliveryFee =
+          typeof result.deliveryFee === 'number' &&
+          Number.isFinite(result.deliveryFee)
+            ? result.deliveryFee
+            : payload.deliveryFee;
+        const authoritativeTotal =
+          typeof result.total === 'number' && Number.isFinite(result.total)
+            ? result.total
+            : total;
+
         const newOrder: OrderRecord = {
           id: result.orderNumber,
           timestamp: formattedTime,
           items: orderItems,
-          subtotal,
-          deliveryFee: payload.deliveryFee,
-          total,
+          subtotal: authoritativeSubtotal,
+          deliveryFee: authoritativeDeliveryFee,
+          total: authoritativeTotal,
           fulfillment: payload.fulfillment,
           tableNumber: payload.tableNumber || undefined,
           phone: payload.phone || undefined,

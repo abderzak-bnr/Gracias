@@ -152,17 +152,28 @@ function printBrowserTestTicket(paperWidth: PrinterWidth): void {
   printRoot.setAttribute('data-width', paperWidth);
   printRoot.setAttribute('dir', 'ltr');
   printRoot.setAttribute('lang', 'fr');
-  printRoot.innerHTML = `
-    <div class="ticket" dir="ltr" lang="fr">
-      <div class="brand">GRACIAS POS</div>
-      <div class="center meta">TEST D'IMPRESSION (${paperWidth})</div>
-      <div class="divider-solid"></div>
-      <div class="center meta">Zone d'impression : ${safeWidth}</div>
-      <div class="center meta">${nowStr}</div>
-      <div class="divider"></div>
-      <div class="footer">Alignement OK</div>
-    </div>
-  `;
+
+  const ticket = document.createElement('div');
+  ticket.className = 'ticket';
+  ticket.setAttribute('dir', 'ltr');
+  ticket.setAttribute('lang', 'fr');
+
+  const makeDiv = (cls: string, text?: string) => {
+    const el = document.createElement('div');
+    el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  };
+
+  ticket.appendChild(makeDiv('brand', 'GRACIAS POS'));
+  ticket.appendChild(makeDiv('center meta', `TEST D'IMPRESSION (${paperWidth})`));
+  ticket.appendChild(makeDiv('divider-solid'));
+  ticket.appendChild(makeDiv('center meta', `Zone d'impression : ${safeWidth}`));
+  ticket.appendChild(makeDiv('center meta', nowStr));
+  ticket.appendChild(makeDiv('divider'));
+  ticket.appendChild(makeDiv('footer', 'Alignement OK'));
+
+  printRoot.appendChild(ticket);
   document.body.appendChild(printRoot);
 
   let cleaned = false;

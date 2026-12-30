@@ -1,3 +1,7 @@
+import {
+  MAX_IMAGE_OUTPUT_BYTES,
+  validateImageFileMetaAndBytes,
+} from './security';
 import { supabase } from './supabase';
 
 const BUCKET_NAME = 'menu-images';
@@ -14,6 +18,21 @@ export interface UploadedImageResult {
   publicUrl: string;
   originalSizeKb: number;
   compressedSizeKb: number;
+}
+
+function generateSecureSuffix(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function readFileHeaderBytes(file: File, count = 16): Promise<Uint8Array> {
+  const slice = file.slice(0, count);
+  const buffer = await slice.arrayBuffer();
+  return new Uint8Array(buffer);
 }
 
 function loadImageElement(file: File): Promise<HTMLImageElement> {
@@ -35,6 +54,18 @@ function loadImageElement(file: File): Promise<HTMLImageElement> {
 export async function compressImageToWebP(
   file: File
 ): Promise<CompressedImageResult> {
+  const headerBytes = await readFileHeaderBytes(file, 16);
+  const validation = validateImageFileMetaAndBytes({
+    mimeType: file.type,
+    fileName: file.name,
+    fileSizeBytes: file.size,
+    headerBytes,
+  });
+
+  if (!validation.ok) {
+    throw new Error(validation.error);
+  }
+
   const img = await loadImageElement(file);
   const { naturalWidth, naturalHeight } = img;
 
@@ -79,6 +110,10 @@ export async function compressImageToWebP(
     );
   });
 
+  if (blob.size > MAX_IMAGE_OUTPUT_BYTES) {
+    throw new Error('Image compressée trop volumineuse (max 5 Mo).');
+  }
+
   return {
     blob,
     originalSizeKb: Math.max(1, Math.round(file.size / 1024)),
@@ -94,7 +129,20 @@ export function extractMenuImagesObjectPath(
   const idx = imageUrl.indexOf(marker);
   if (idx === -1) return null;
   const pathPart = imageUrl.slice(idx + marker.length).split('?')[0];
-  return pathPart ? decodeURIComponent(pathPart) : null;
+  if (!pathPart) return null;
+  try {
+    const decoded = decodeURIComponent(pathPart);
+    if (
+      !decoded.startsWith('items/') ||
+      decoded.includes('..') ||
+      decoded.includes('\\')
+    ) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
 }
 
 export async function deleteMenuImageIfOwned(
@@ -109,7 +157,7 @@ export async function deleteMenuImageIfOwned(
     .remove([objectPath]);
 
   if (error) {
-    throw new Error(error.message);
+    throw new Error('Impossible de supprimer l’ancienne image.');
   }
 }
 
@@ -123,8 +171,7 @@ export async function uploadMenuImage(
   const { blob, originalSizeKb, compressedSizeKb } =
     await compressImageToWebP(file);
 
-  const randomSuffix = Math.random().toString(36).slice(2, 6);
-  const objectPath = `items/item-${Date.now()}-${randomSuffix}.webp`;
+  const objectPath = `items/item-${generateSecureSuffix()}.webp`;
 
   const { error: uploadError } = await supabase.storage
     .from(BUCKET_NAME)
@@ -134,7 +181,7 @@ export async function uploadMenuImage(
     });
 
   if (uploadError) {
-    throw new Error(uploadError.message);
+    throw new Error('Échec de l’envoi de l’image.');
   }
 
   const { data } = supabase.storage.from(BUCKET_NAME).getPublicUrl(objectPath);

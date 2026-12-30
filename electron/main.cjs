@@ -1,6 +1,31 @@
-const { app, BrowserWindow, ipcMain, protocol, shell } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  protocol,
+  session,
+  shell,
+} = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const {
+  getSafeDevOrigin,
+  isAllowedInAppUrl,
+  isAuthorizedIpcEvent,
+  isTrustedExternalUrl,
+  validatePaperWidth,
+  validatePrintThermalPayload,
+  validateSaveConfigPayload,
+} = require('./security.cjs');
+
+// Disable remote debugging / Node-mode inspection in packaged production builds
+if (app.isPackaged) {
+  for (const switchName of ['remote-debugging-port', 'remote-debugging-pipe', 'inspect', 'inspect-brk']) {
+    if (app.commandLine.hasSwitch(switchName)) {
+      app.commandLine.removeSwitch(switchName);
+    }
+  }
+}
 
 // Register custom secure protocol before app ready
 protocol.registerSchemesAsPrivileged([
@@ -39,6 +64,19 @@ const CONFIG_DEFAULT = {
   printerName: '',
   usePrinterDefaultPageSize: false,
 };
+
+const ELECTRON_CSP = [
+  "default-src 'self' gracias:",
+  "script-src 'self' gracias:",
+  "style-src 'self' 'unsafe-inline' gracias: https://fonts.googleapis.com",
+  "font-src 'self' gracias: https://fonts.gstatic.com data:",
+  "img-src 'self' gracias: data: blob: https:",
+  "connect-src 'self' gracias: https://*.supabase.co wss://*.supabase.co",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
 
 let mainWindow = null;
 let printQueue = Promise.resolve();
@@ -86,6 +124,15 @@ function resolveAppIcon() {
   return undefined;
 }
 
+function buildProtocolHeaders(contentType) {
+  return {
+    'Content-Type': contentType,
+    'Content-Security-Policy': ELECTRON_CSP,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+  };
+}
+
 function registerGraciasProtocol() {
   protocol.handle('gracias', async (request) => {
     try {
@@ -120,7 +167,7 @@ function registerGraciasProtocol() {
         const indexData = await fs.promises.readFile(fallbackIndex);
         return new Response(indexData, {
           status: 200,
-          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          headers: buildProtocolHeaders('text/html; charset=utf-8'),
         });
       }
 
@@ -129,11 +176,10 @@ function registerGraciasProtocol() {
       const fileData = await fs.promises.readFile(targetFile);
       return new Response(fileData, {
         status: 200,
-        headers: { 'Content-Type': mimeType },
+        headers: buildProtocolHeaders(mimeType),
       });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Not found';
-      return new Response(msg, { status: 404 });
+    } catch {
+      return new Response('Not found', { status: 404 });
     }
   });
 }
@@ -163,7 +209,16 @@ async function printSingleTicketHtml(html, paperWidth, config) {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false,
+        devTools: false,
       },
+    });
+
+    printWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    printWin.webContents.on('will-navigate', (event) => {
+      event.preventDefault();
     });
 
     await printWin.loadFile(tempFilePath);
@@ -252,6 +307,7 @@ function buildFrenchTestTicketHtml(paperWidth) {
 <html lang="fr" dir="ltr">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; script-src 'none'; frame-src 'none';" />
     <title>Test Impression Gracias</title>
     <style>
       @page { size: ${widthMode} auto; margin: 0; }
@@ -321,27 +377,8 @@ function buildFrenchTestTicketHtml(paperWidth) {
 </html>`;
 }
 
-function isAllowedInAppUrl(targetUrl) {
-  if (targetUrl.startsWith('gracias://')) return true;
-  const devUrl = process.env.ELECTRON_DEV_URL;
-  if (devUrl) {
-    try {
-      const targetOrigin = new URL(targetUrl).origin;
-      const devOrigin = new URL(devUrl).origin;
-      return targetOrigin === devOrigin;
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
-
 function handleExternalNavigation(url) {
-  if (
-    url.startsWith('http://') ||
-    url.startsWith('https://') ||
-    url.startsWith('tel:')
-  ) {
+  if (isTrustedExternalUrl(url)) {
     void shell.openExternal(url);
   }
 }
@@ -361,6 +398,10 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      devTools: !app.isPackaged,
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
@@ -371,16 +412,35 @@ function createMainWindow() {
     mainWindow.show();
   });
 
+  if (app.isPackaged) {
+    mainWindow.setMenuBarVisibility(false);
+    mainWindow.removeMenu();
+    mainWindow.webContents.on('devtools-opened', () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.closeDevTools();
+      }
+    });
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+      const key = String(input.key || '').toLowerCase();
+      const isDevToolsShortcut =
+        key === 'f12' ||
+        ((input.control || input.meta) &&
+          input.shift &&
+          (key === 'i' || key === 'j' || key === 'c')) ||
+        (input.meta && input.alt && key === 'i');
+      if (isDevToolsShortcut) {
+        event.preventDefault();
+      }
+    });
+  }
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedInAppUrl(url)) {
-      return { action: 'allow' };
-    }
     handleExternalNavigation(url);
     return { action: 'deny' };
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!isAllowedInAppUrl(url)) {
+    if (!isAllowedInAppUrl(url, process.env.ELECTRON_DEV_URL, app.isPackaged)) {
       event.preventDefault();
       handleExternalNavigation(url);
     }
@@ -390,46 +450,66 @@ function createMainWindow() {
     mainWindow = null;
   });
 
-  const devUrl = process.env.ELECTRON_DEV_URL;
-  if (devUrl) {
-    const cleanBase = devUrl.replace(/\/+$/, '');
-    void mainWindow.loadURL(`${cleanBase}/#/admin`);
+  const safeDevOrigin = getSafeDevOrigin(
+    process.env.ELECTRON_DEV_URL,
+    app.isPackaged
+  );
+  if (safeDevOrigin) {
+    void mainWindow.loadURL(`${safeDevOrigin}/#/admin`);
   } else {
     void mainWindow.loadURL('gracias://pos/index.html#/admin');
   }
 }
 
+function assertAuthorizedSender(event) {
+  if (
+    !isAuthorizedIpcEvent(
+      event,
+      mainWindow,
+      process.env.ELECTRON_DEV_URL,
+      app.isPackaged
+    )
+  ) {
+    throw new Error('Unauthorized IPC sender');
+  }
+}
+
 function registerIpcHandlers() {
-  ipcMain.handle('gracias:get-printers', async () => {
+  ipcMain.handle('gracias:get-printers', async (event) => {
+    assertAuthorizedSender(event);
     if (!mainWindow || mainWindow.isDestroyed()) return [];
     const printers = await mainWindow.webContents.getPrintersAsync();
     return printers;
   });
 
-  ipcMain.handle('gracias:get-config', () => {
+  ipcMain.handle('gracias:get-config', (event) => {
+    assertAuthorizedSender(event);
     return readPosConfig();
   });
 
-  ipcMain.handle('gracias:save-config', (_event, partial) => {
-    return writePosConfig(partial);
+  ipcMain.handle('gracias:save-config', (event, partial) => {
+    assertAuthorizedSender(event);
+    const check = validateSaveConfigPayload(partial);
+    if (!check.ok) {
+      throw new Error(check.error);
+    }
+    return writePosConfig(check.value);
   });
 
-  ipcMain.handle('gracias:get-app-version', () => {
+  ipcMain.handle('gracias:get-app-version', (event) => {
+    assertAuthorizedSender(event);
     return app.getVersion();
   });
 
-  ipcMain.handle('gracias:print-thermal', async (_event, payload) => {
-    const config = readPosConfig();
-    const paperWidth = payload?.paperWidth === '58mm' ? '58mm' : '80mm';
-    const customerHtml = payload?.customerHtml || payload?.html;
-    const kitchenHtml =
-      payload?.printKitchenCopy && payload?.kitchenHtml
-        ? payload.kitchenHtml
-        : null;
-
-    if (!customerHtml) {
-      return { ok: false, error: 'Empty thermal receipt HTML' };
+  ipcMain.handle('gracias:print-thermal', async (event, payload) => {
+    assertAuthorizedSender(event);
+    const check = validatePrintThermalPayload(payload);
+    if (!check.ok) {
+      return { ok: false, error: check.error };
     }
+
+    const config = readPosConfig();
+    const { paperWidth, customerHtml, kitchenHtml } = check.value;
 
     const firstRes = await enqueuePrintJob(() =>
       printSingleTicketHtml(customerHtml, paperWidth, config)
@@ -448,12 +528,16 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('gracias:print-test', async (_event, paperWidth) => {
+  ipcMain.handle('gracias:print-test', async (event, paperWidth) => {
+    assertAuthorizedSender(event);
+    const widthCheck = validatePaperWidth(paperWidth);
+    if (!widthCheck.ok) {
+      return { ok: false, error: widthCheck.error };
+    }
     const config = readPosConfig();
-    const widthMode = paperWidth === '58mm' ? '58mm' : '80mm';
-    const testHtml = buildFrenchTestTicketHtml(widthMode);
+    const testHtml = buildFrenchTestTicketHtml(widthCheck.value);
     return enqueuePrintJob(() =>
-      printSingleTicketHtml(testHtml, widthMode, config)
+      printSingleTicketHtml(testHtml, widthCheck.value, config)
     );
   });
 }
@@ -471,6 +555,13 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    // Deny sensitive browser permission requests by default (camera, mic, geo, etc.)
+    session.defaultSession.setPermissionRequestHandler(
+      (_webContents, _permission, callback) => {
+        callback(false);
+      }
+    );
+
     registerGraciasProtocol();
     registerIpcHandlers();
     createMainWindow();

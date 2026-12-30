@@ -13,7 +13,8 @@
     "electron:start": "npm run build:pos && electron electron/main.cjs",
     "dist:win": "npm run build:pos && electron-builder --win nsis --x64",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:security": "node --test tests/security.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",

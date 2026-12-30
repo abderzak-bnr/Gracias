@@ -28,14 +28,20 @@ function loadInitialAdminLang(): AdminLanguage {
   return saved === 'ar' ? 'ar' : 'fr';
 }
 
-export function AdminApp() {
-  const [lang, setLang] = useState<AdminLanguage>(loadInitialAdminLang);
+interface AuthenticatedAdminShellProps {
+  lang: AdminLanguage;
+  onToggleLang: (lang: AdminLanguage) => void;
+  userEmail?: string;
+  onLogout: () => Promise<void>;
+}
+
+function AuthenticatedAdminShell({
+  lang,
+  onToggleLang,
+  userEmail,
+  onLogout,
+}: AuthenticatedAdminShellProps) {
   const [activeTab, setActiveTab] = useState<AdminTabId>('orders');
-  const [session, setSession] = useState<Session | null>(null);
-  const [offlineEmail, setOfflineEmail] = useState<string | null>(null);
-  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(() =>
-    Boolean(supabase)
-  );
 
   const {
     orders,
@@ -65,6 +71,75 @@ export function AdminApp() {
     },
   });
 
+  return (
+    <AdminLayout
+      lang={lang}
+      onToggleLang={onToggleLang}
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      pendingOrdersCount={pendingCount}
+      userEmail={userEmail}
+      onLogout={onLogout}
+      isOnline={isOnline}
+      pendingSyncCount={pendingSyncCount}
+      isSyncing={isSyncing}
+      syncedToastCount={syncedToastCount}
+      onDismissSyncedToast={dismissSyncedToast}
+      onManualSync={() => void triggerSync()}
+    >
+      {activeTab === 'orders' && (
+        <AdminOrders
+          lang={lang}
+          orders={orders}
+          storeSettings={storeSettings}
+          isLoading={isOrdersLoading}
+          isSoundEnabled={isSoundEnabled}
+          onToggleSound={toggleSound}
+          onAcceptAndPrint={acceptAndPrintOrder}
+          onRejectOrder={rejectOrder}
+          onReprintOrder={reprintOrder}
+          offlineQueue={queue}
+          isOnline={isOnline}
+          isSyncing={isSyncing}
+          onManualSync={() => void triggerSync()}
+        />
+      )}
+      {activeTab === 'pos' && (
+        <AdminPOS
+          lang={lang}
+          storeSettings={storeSettings}
+          onOfflineOrderQueued={refreshQueue}
+        />
+      )}
+      {activeTab === 'menu' && <AdminMenu lang={lang} />}
+      {activeTab === 'stats' && <AdminStats lang={lang} />}
+      {activeTab === 'settings' && <AdminSettings lang={lang} />}
+    </AdminLayout>
+  );
+}
+
+export function AdminApp() {
+  const [lang, setLang] = useState<AdminLanguage>(loadInitialAdminLang);
+  const [session, setSession] = useState<Session | null>(null);
+  const [offlineEmail, setOfflineEmail] = useState<string | null>(null);
+  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(() =>
+    Boolean(supabase)
+  );
+  const [isOnlineState, setIsOnlineState] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnlineState(true);
+    const handleOffline = () => setIsOnlineState(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   useEffect(() => {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.lang = lang;
@@ -82,15 +157,13 @@ export function AdminApp() {
 
     const tryOfflineFallback = (networkFailure: boolean): boolean => {
       const savedAdmin = loadOfflineAdminSession();
-      const isElectron =
-        typeof window !== 'undefined' && Boolean(window.graciasPOS?.isElectron);
       const isCurrentlyOffline =
         typeof navigator !== 'undefined' && !navigator.onLine;
 
       if (
         savedAdmin &&
         (isCurrentlyOffline || networkFailure) &&
-        (hasLocalSupabaseAuthToken() || isElectron)
+        hasLocalSupabaseAuthToken()
       ) {
         setOfflineEmail(savedAdmin.email);
         return true;
@@ -158,7 +231,7 @@ export function AdminApp() {
 
   // When online returns while in offline-session fallback, silently re-verify auth
   useEffect(() => {
-    if (!supabase || !isOnline || session || !offlineEmail) return;
+    if (!supabase || !isOnlineState || session || !offlineEmail) return;
     const client = supabase;
     let isMounted = true;
 
@@ -193,7 +266,6 @@ export function AdminApp() {
             }
           }
         } else {
-          // Local session vanished while online -> require login
           clearOfflineAdminSession();
           setOfflineEmail(null);
         }
@@ -211,7 +283,7 @@ export function AdminApp() {
     return () => {
       isMounted = false;
     };
-  }, [isOnline, session, offlineEmail]);
+  }, [isOnlineState, session, offlineEmail]);
 
   const handleLogout = async () => {
     clearOfflineAdminSession();
@@ -221,7 +293,7 @@ export function AdminApp() {
     try {
       await supabase.auth.signOut();
     } catch {
-      // Offline signOut is still complete locally
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
     }
   };
 
@@ -240,49 +312,12 @@ export function AdminApp() {
   }
 
   return (
-    <AdminLayout
+    <AuthenticatedAdminShell
       lang={lang}
       onToggleLang={setLang}
-      activeTab={activeTab}
-      onSelectTab={setActiveTab}
-      pendingOrdersCount={pendingCount}
       userEmail={session?.user.email ?? offlineEmail ?? undefined}
       onLogout={handleLogout}
-      isOnline={isOnline}
-      pendingSyncCount={pendingSyncCount}
-      isSyncing={isSyncing}
-      syncedToastCount={syncedToastCount}
-      onDismissSyncedToast={dismissSyncedToast}
-      onManualSync={() => void triggerSync()}
-    >
-      {activeTab === 'orders' && (
-        <AdminOrders
-          lang={lang}
-          orders={orders}
-          storeSettings={storeSettings}
-          isLoading={isOrdersLoading}
-          isSoundEnabled={isSoundEnabled}
-          onToggleSound={toggleSound}
-          onAcceptAndPrint={acceptAndPrintOrder}
-          onRejectOrder={rejectOrder}
-          onReprintOrder={reprintOrder}
-          offlineQueue={queue}
-          isOnline={isOnline}
-          isSyncing={isSyncing}
-          onManualSync={() => void triggerSync()}
-        />
-      )}
-      {activeTab === 'pos' && (
-        <AdminPOS
-          lang={lang}
-          storeSettings={storeSettings}
-          onOfflineOrderQueued={refreshQueue}
-        />
-      )}
-      {activeTab === 'menu' && <AdminMenu lang={lang} />}
-      {activeTab === 'stats' && <AdminStats lang={lang} />}
-      {activeTab === 'settings' && <AdminSettings lang={lang} />}
-    </AdminLayout>
+    />
   );
 }
 

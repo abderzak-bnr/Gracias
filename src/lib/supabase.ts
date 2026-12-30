@@ -108,10 +108,24 @@ export interface Database {
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
 
+function isSafeSupabaseEndpoint(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:') return true;
+    // Allow local HTTP only for local Supabase CLI development
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const isSupabaseConfigured = Boolean(
   supabaseUrl &&
     supabaseAnonKey &&
-    supabaseUrl.startsWith('http') &&
+    isSafeSupabaseEndpoint(supabaseUrl) &&
     !supabaseUrl.includes('PASTE_YOUR') &&
     !supabaseAnonKey.includes('PASTE_YOUR')
 );

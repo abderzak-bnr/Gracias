@@ -17,6 +17,11 @@ import {
   deleteMenuImageIfOwned,
   uploadMenuImage,
 } from '../../lib/imageUpload';
+import {
+  isSafeCategorySlug,
+  mapSafeErrorMessage,
+  sanitizeText,
+} from '../../lib/security';
 import { supabase } from '../../lib/supabase';
 import type {
   AdminCategory,
@@ -180,11 +185,27 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
         ]);
 
         if (!isMounted) return;
-        if (catRes.error) setGlobalError(catRes.error.message);
-        else if (catRes.data) setCategories(catRes.data as AdminCategory[]);
+        if (catRes.error) {
+          setGlobalError(
+            mapSafeErrorMessage(
+              catRes.error,
+              'Impossible de charger les catégories.'
+            )
+          );
+        } else if (catRes.data) {
+          setCategories(catRes.data as AdminCategory[]);
+        }
 
-        if (itemRes.error) setGlobalError(itemRes.error.message);
-        else if (itemRes.data) setItems(itemRes.data as AdminMenuItem[]);
+        if (itemRes.error) {
+          setGlobalError(
+            mapSafeErrorMessage(
+              itemRes.error,
+              'Impossible de charger le menu.'
+            )
+          );
+        } else if (itemRes.data) {
+          setItems(itemRes.data as AdminMenuItem[]);
+        }
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -291,7 +312,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
       .eq('id', item.id);
 
     if (error) {
-      setGlobalError(error.message);
+      setGlobalError(
+        mapSafeErrorMessage(error, 'Impossible de modifier la disponibilité.')
+      );
     } else {
       setItems((prev) =>
         prev.map((i) =>
@@ -319,7 +342,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
       .eq('id', item.id);
 
     if (error) {
-      setGlobalError(error.message);
+      setGlobalError(
+        mapSafeErrorMessage(error, 'Impossible de modifier la disponibilité.')
+      );
     } else {
       setItems((prev) =>
         prev.map((i) =>
@@ -478,28 +503,40 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
       return;
     }
 
+    const cleanNameFr = sanitizeText(formNameFr, 120);
+    const cleanNameAr = sanitizeText(formNameAr, 120);
+    if (!cleanNameFr || !cleanNameAr) {
+      setItemModalError(MENU_COPY.requiredFields[lang]);
+      return;
+    }
+
+    const clampPrice = (val: unknown) => {
+      const n = Math.round(Number(val) || 0);
+      return Math.min(1000000, Math.max(0, Number.isFinite(n) ? n : 0));
+    };
+
     const parsedSizes =
       formPricingMode === 'sizes'
         ? formSizes
             .filter((s) => s.price.trim() !== '')
             .map((s) => ({
               label: s.label,
-              price: Math.max(0, Math.round(Number(s.price) || 0)),
+              price: clampPrice(s.price),
             }))
         : null;
 
     const computedBasePrice =
       formPricingMode === 'sizes' && parsedSizes && parsedSizes.length > 0
         ? parsedSizes[0].price
-        : Math.max(0, Math.round(Number(formPrice) || 0));
+        : clampPrice(formPrice);
 
     setIsSavingItem(true);
     setItemModalError(null);
 
     const payload = {
       category_id: formCategoryId,
-      name_fr: formNameFr.trim(),
-      name_ar: formNameAr.trim(),
+      name_fr: cleanNameFr,
+      name_ar: cleanNameAr,
       price: computedBasePrice,
       sizes: parsedSizes && parsedSizes.length > 0 ? parsedSizes : null,
       image_url: formImageUrl,
@@ -524,13 +561,17 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
           .update(payload)
           .eq('id', editingItem.id);
         if (error) {
-          setItemModalError(error.message);
+          setItemModalError(
+            mapSafeErrorMessage(error, 'Erreur lors de la mise à jour.')
+          );
           return;
         }
       } else {
         const { error } = await client.from('menu_items').insert(payload);
         if (error) {
-          setItemModalError(error.message);
+          setItemModalError(
+            mapSafeErrorMessage(error, 'Erreur lors de la création.')
+          );
           return;
         }
       }
@@ -543,7 +584,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
       setIsItemModalOpen(false);
     } catch (err) {
       setItemModalError(
-        err instanceof Error ? err.message : 'Erreur lors de l’enregistrement.'
+        mapSafeErrorMessage(err, 'Erreur lors de l’enregistrement.')
       );
     } finally {
       setIsSavingItem(false);
@@ -566,7 +607,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
         .eq('id', deleteTarget.id);
 
       if (error) {
-        setGlobalError(error.message);
+        setGlobalError(
+          mapSafeErrorMessage(error, 'Impossible de supprimer ce plat.')
+        );
       } else {
         if (deleteTarget.image_url) {
           await deleteMenuImageIfOwned(deleteTarget.image_url).catch(() => {});
@@ -597,15 +640,23 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
       setCatError(MENU_COPY.offlineRequired[lang]);
       return;
     }
-    if (!catSlug.trim() || !catNameFr.trim() || !catNameAr.trim()) return;
+    const normalizedSlug = catSlug.trim().toLowerCase().replace(/\s+/g, '-');
+    const cleanCatFr = sanitizeText(catNameFr, 80);
+    const cleanCatAr = sanitizeText(catNameAr, 80);
+
+    if (!normalizedSlug || !cleanCatFr || !cleanCatAr) return;
+    if (!isSafeCategorySlug(normalizedSlug)) {
+      setCatError('Slug invalide (lettres minuscules, chiffres et tirets uniquement).');
+      return;
+    }
 
     setIsSavingCat(true);
     setCatError(null);
 
     const payload = {
-      slug: catSlug.trim().toLowerCase().replace(/\s+/g, '-'),
-      name_fr: catNameFr.trim(),
-      name_ar: catNameAr.trim(),
+      slug: normalizedSlug,
+      name_fr: cleanCatFr,
+      name_ar: cleanCatAr,
       sort_order: Math.max(0, Math.round(Number(catSortOrder) || 0)),
     };
 
@@ -618,13 +669,17 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
           .update(payload)
           .eq('id', editingCategory.id);
         if (error) {
-          setCatError(error.message);
+          setCatError(
+            mapSafeErrorMessage(error, 'Impossible de mettre à jour la catégorie.')
+          );
           return;
         }
       } else {
         const { error } = await client.from('categories').insert(payload);
         if (error) {
-          setCatError(error.message);
+          setCatError(
+            mapSafeErrorMessage(error, 'Impossible d’ajouter la catégorie.')
+          );
           return;
         }
       }
@@ -658,7 +713,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
       .eq('id', cat.id);
 
     if (error) {
-      setCatError(error.message);
+      setCatError(
+        mapSafeErrorMessage(error, 'Impossible de supprimer la catégorie.')
+      );
     } else {
       setCategories((prev) => prev.filter((c) => c.id !== cat.id));
     }

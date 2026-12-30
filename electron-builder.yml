@@ -8,9 +8,21 @@ files:
   - electron/**/*
   - package.json
   - "!src/**/*"
+  - "!supabase/**/*"
+  - "!api/**/*"
+  - "!tests/**/*"
   - "!.env*"
   - "!release/**/*"
   - "!public/**/*"
+  - "!**/*.map"
+  - "!*.sql"
+  - "!*.bak"
+  - "!*.zip"
+  - "!*.log"
+  - "!*.md"
+  - "!tsconfig*.json"
+  - "!vite.config.ts"
+  - "!electron-builder.yml"
 win:
   target:
     - target: nsis

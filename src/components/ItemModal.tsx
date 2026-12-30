@@ -405,6 +405,7 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
               <textarea
                 id="item-note"
                 rows={2}
+                maxLength={200}
                 autoFocus
                 value={note}
                 onChange={(e) => setNote(e.target.value)}

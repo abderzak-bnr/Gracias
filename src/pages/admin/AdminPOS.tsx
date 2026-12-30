@@ -805,6 +805,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
           <input
             type="text"
             inputMode="numeric"
+            maxLength={20}
             value={tableNumber}
             onChange={(e) => setTableNumber(e.target.value)}
             placeholder={POS_COPY.tablePlaceholder[lang]}
@@ -817,6 +818,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
             <input
               type="tel"
               dir="ltr"
+              maxLength={20}
               value={customerPhone}
               onChange={(e) => setCustomerPhone(e.target.value)}
               placeholder={POS_COPY.phonePlaceholder[lang]}
@@ -824,6 +826,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
             />
             <input
               type="text"
+              maxLength={250}
               value={deliveryAddress}
               onChange={(e) => setDeliveryAddress(e.target.value)}
               placeholder={POS_COPY.addressPlaceholder[lang]}
