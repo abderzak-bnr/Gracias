@@ -237,12 +237,12 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
               onClick={onOpen}
               animate={barControls}
               whileTap={{ scale: 0.98 }}
-              className="flex w-full items-center justify-between rounded-full bg-[#111111] px-4 py-3 text-white shadow-[0_12px_30px_rgba(17,17,17,0.28)] will-change-transform"
+              className="flex w-full items-center justify-between rounded-full bg-[#D92323] px-4 py-3 text-white shadow-[0_12px_30px_rgba(217,35,35,0.28)] transition-colors hover:bg-[#B91C1C] will-change-transform"
             >
               <div className="flex items-center gap-3">
                 <motion.span
                   animate={badgeControls}
-                  className="flex h-7 min-w-7 items-center justify-center rounded-full bg-[#D92323] px-2 text-xs font-extrabold text-white will-change-transform"
+                  className="flex h-7 min-w-7 items-center justify-center rounded-full bg-white px-2 text-xs font-extrabold text-[#D92323] will-change-transform"
                 >
                   {totalCount}
                 </motion.span>
@@ -448,8 +448,8 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                               }}
                               className={`flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold transition-colors ${
                                 fulfillment === 'dine-in'
-                                  ? 'bg-[#111111] text-white shadow-xs'
-                                  : 'text-[#555555] hover:text-[#111111]'
+                                  ? 'bg-[#D92323] text-white shadow-xs'
+                                  : 'text-[#666666] hover:text-[#111111]'
                               }`}
                             >
                               <Utensils className="h-3.5 w-3.5" />
@@ -461,8 +461,8 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                               onClick={() => setFulfillment('delivery')}
                               className={`flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold transition-colors ${
                                 fulfillment === 'delivery'
-                                  ? 'bg-[#111111] text-white shadow-xs'
-                                  : 'text-[#555555] hover:text-[#111111]'
+                                  ? 'bg-[#D92323] text-white shadow-xs'
+                                  : 'text-[#666666] hover:text-[#111111]'
                               }`}
                             >
                               <Bike className="h-3.5 w-3.5" />
@@ -583,7 +583,7 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                         type="button"
                         disabled={isSubmitting || !isAcceptingOrders}
                         onClick={handleConfirmSubmit}
-                        className="flex w-full items-center justify-center gap-2 rounded-full bg-[#111111] py-3.5 text-sm font-bold text-white transition-transform hover:bg-[#111111]/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+                        className="flex w-full items-center justify-center gap-2 rounded-full bg-[#D92323] py-3.5 text-sm font-bold text-white transition-all hover:bg-[#B91C1C] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {isSubmitting ? (
                           <>

@@ -56,21 +56,21 @@ export const MenuCard: React.FC<MenuCardProps> = ({
       onClick={() => {
         if (!isSoldOut) onSelect(item, selectedSize);
       }}
-      className={`group relative flex flex-col justify-between rounded-2xl border bg-white p-2.5 shadow-[0_1px_4px_rgba(17,17,17,0.03)] transition-all duration-200 ${
+      className={`group relative flex flex-col justify-between rounded-2xl border bg-[#FFFFFF] p-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-all duration-200 ${
         isSoldOut
           ? 'cursor-default border-[#EBEBE8]'
           : totalItemQuantity >= 1
-            ? 'cursor-pointer border-[#111111]/35 hover:shadow-[0_6px_20px_rgba(17,17,17,0.06)]'
-            : 'cursor-pointer border-[#EBEBE8] hover:border-[#111111]/25 hover:shadow-[0_6px_20px_rgba(17,17,17,0.06)]'
+            ? 'cursor-pointer border-[#D92323]/35 hover:shadow-[0_6px_20px_rgba(17,17,17,0.06)]'
+            : 'cursor-pointer border-[#EBEBE8] hover:border-[#D92323]/30 hover:shadow-[0_6px_20px_rgba(17,17,17,0.06)]'
       }`}
     >
       {/* Top: Image Container (~60%) */}
       <div>
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F7F7F5] shadow-[0_6px_16px_rgba(17,17,17,0.08)]">
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#FFFFFF]">
           {showImage ? (
             <>
               {!isImageLoaded && (
-                <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+                <div className="absolute inset-0 animate-pulse bg-[#FAFAFA]" />
               )}
               <img
                 key={item.image}
@@ -79,7 +79,7 @@ export const MenuCard: React.FC<MenuCardProps> = ({
                 loading="lazy"
                 onLoad={() => setLoadedUrl(item.image)}
                 onError={() => setFailedUrl(item.image)}
-                className={`h-full w-full object-cover drop-shadow-[0_4px_10px_rgba(17,17,17,0.08)] transition-all duration-200 ${
+                className={`h-full w-full object-cover object-center transition-all duration-200 ${
                   isImageLoaded ? 'opacity-100' : 'opacity-0'
                 } ${
                   isSoldOut
@@ -94,7 +94,7 @@ export const MenuCard: React.FC<MenuCardProps> = ({
                 isSoldOut ? 'opacity-55' : ''
               }`}
             >
-              <span className="font-display text-xs font-bold text-[#111111]">
+              <span className="font-display text-xs font-bold text-[#666666]">
                 Gracias
               </span>
             </div>
@@ -119,7 +119,7 @@ export const MenuCard: React.FC<MenuCardProps> = ({
         <h3
           className={`mt-2.5 truncate font-display text-sm font-bold tracking-tight transition-colors ${
             isSoldOut
-              ? 'text-[#666663]'
+              ? 'text-[#666666]'
               : 'text-[#111111] group-hover:text-[#D92323]'
           }`}
         >
@@ -142,10 +142,10 @@ export const MenuCard: React.FC<MenuCardProps> = ({
                     e.stopPropagation();
                     setSelectedSize(size.label);
                   }}
-                  className={`rounded-full py-1 text-[11px] font-bold transition-colors ${
+                  className={`rounded-full py-1 text-[11px] font-semibold transition-colors ${
                     isSelected
-                      ? 'bg-[#111111] text-white shadow-xs'
-                      : 'text-[#555555] hover:text-[#111111]'
+                      ? 'bg-[#D92323] text-white shadow-xs'
+                      : 'text-[#666666] hover:text-[#111111]'
                   }`}
                 >
                   {size.label}
@@ -159,8 +159,10 @@ export const MenuCard: React.FC<MenuCardProps> = ({
       {/* Bottom: Fixed Single-Row Bar (Zero Layout Shift) */}
       <div className="mt-2.5 flex min-h-[32px] items-center justify-between gap-1">
         <span
-          className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-bold tracking-tight text-white ${
-            isSoldOut ? 'bg-[#111111]/45' : 'bg-[#111111]'
+          className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-tight tabular-nums ${
+            isSoldOut
+              ? 'border-[#EBEBE8] bg-[#F7F7F5] text-[#666666]'
+              : 'border-[#D92323]/15 bg-[#FEF2F2] text-[#D92323]'
           }`}
         >
           {displayPrice} {RESTAURANT_INFO.currency[lang]}
@@ -171,10 +173,10 @@ export const MenuCard: React.FC<MenuCardProps> = ({
           layout
           transition={{ type: 'spring', stiffness: 500, damping: 34 }}
           onClick={(e) => e.stopPropagation()}
-          className={`flex shrink-0 items-center overflow-hidden rounded-full ${
+          className={`flex shrink-0 items-center overflow-hidden rounded-full shadow-sm ${
             activeQuantity >= 1
-              ? 'h-8 bg-[#111111] text-white shadow-xs'
-              : 'h-9 border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]'
+              ? 'h-8 bg-[#D92323] text-white'
+              : 'h-9 bg-[#D92323] text-white hover:bg-[#B91C1C]'
           }`}
         >
           <AnimatePresence mode="popLayout" initial={false}>
@@ -191,7 +193,7 @@ export const MenuCard: React.FC<MenuCardProps> = ({
                   onSelect(item, selectedSize);
                 }}
                 aria-label={`Add ${item.name[lang]}`}
-                className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-[#111111] hover:text-white active:scale-90"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#D92323] text-white transition-colors hover:bg-[#B91C1C] active:scale-95"
               >
                 <Plus className="h-4 w-4" />
               </motion.button>

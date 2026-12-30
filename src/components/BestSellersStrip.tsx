@@ -68,20 +68,20 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
               onClick={() => {
                 if (!isSoldOut) onSelect(item);
               }}
-              className={`group relative flex w-[155px] shrink-0 snap-start flex-col justify-between rounded-2xl border bg-white p-2.5 shadow-[0_1px_4px_rgba(17,17,17,0.03)] transition-all duration-200 ${
+              className={`group relative flex w-[155px] shrink-0 snap-start flex-col justify-between rounded-2xl border bg-[#FFFFFF] p-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-all duration-200 ${
                 isSoldOut
                   ? 'cursor-default border-[#EBEBE8]'
                   : quantity >= 1
-                    ? 'cursor-pointer border-[#111111]/35 hover:shadow-[0_6px_18px_rgba(17,17,17,0.06)]'
-                    : 'cursor-pointer border-[#EBEBE8] hover:border-[#111111]/25 hover:shadow-[0_6px_18px_rgba(17,17,17,0.06)]'
+                    ? 'cursor-pointer border-[#D92323]/35 hover:shadow-[0_6px_18px_rgba(17,17,17,0.06)]'
+                    : 'cursor-pointer border-[#EBEBE8] hover:border-[#D92323]/30 hover:shadow-[0_6px_18px_rgba(17,17,17,0.06)]'
               }`}
             >
               <div>
-                <div className="relative h-24 w-full overflow-hidden rounded-xl bg-[#F7F7F5] shadow-[0_4px_12px_rgba(17,17,17,0.06)]">
+                <div className="relative h-24 w-full overflow-hidden rounded-xl bg-[#FFFFFF]">
                   {item.image && failedUrls[item.id] !== item.image ? (
                     <>
                       {loadedUrls[item.id] !== item.image && (
-                        <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+                        <div className="absolute inset-0 animate-pulse bg-[#FAFAFA]" />
                       )}
                       <img
                         key={item.image}
@@ -100,7 +100,7 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
                             [item.id]: item.image,
                           }))
                         }
-                        className={`h-full w-full object-cover transition-all duration-200 ${
+                        className={`h-full w-full object-cover object-center transition-all duration-200 ${
                           loadedUrls[item.id] === item.image
                             ? 'opacity-100'
                             : 'opacity-0'
@@ -117,7 +117,7 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
                         isSoldOut ? 'opacity-55' : ''
                       }`}
                     >
-                      <span className="font-display text-[11px] font-bold text-[#111111]">
+                      <span className="font-display text-[11px] font-bold text-[#666666]">
                         Gracias
                       </span>
                     </div>
@@ -145,8 +145,10 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
               {/* Fixed Single-Row Bottom Bar */}
               <div className="mt-2 flex min-h-[32px] items-center justify-between gap-1.5">
                 <span
-                  className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold tracking-tight text-white ${
-                    isSoldOut ? 'bg-[#111111]/45' : 'bg-[#111111]'
+                  className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-tight tabular-nums ${
+                    isSoldOut
+                      ? 'border-[#EBEBE8] bg-[#F7F7F5] text-[#666666]'
+                      : 'border-[#D92323]/15 bg-[#FEF2F2] text-[#D92323]'
                   }`}
                 >
                   {item.price} {RESTAURANT_INFO.currency[lang]}
@@ -157,10 +159,10 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
                   layout
                   transition={{ type: 'spring', stiffness: 500, damping: 34 }}
                   onClick={(e) => e.stopPropagation()}
-                  className={`flex shrink-0 items-center overflow-hidden rounded-full ${
+                  className={`flex shrink-0 items-center overflow-hidden rounded-full shadow-sm ${
                     quantity >= 1
-                      ? 'h-8 bg-[#111111] text-white shadow-xs'
-                      : 'h-9 border border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]'
+                      ? 'h-8 bg-[#D92323] text-white'
+                      : 'h-9 bg-[#D92323] text-white hover:bg-[#B91C1C]'
                   }`}
                 >
                   <AnimatePresence mode="popLayout" initial={false}>
@@ -177,7 +179,7 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
                           onSelect(item);
                         }}
                         aria-label={`Add ${item.name[lang]}`}
-                        className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-[#111111] hover:text-white active:scale-90"
+                        className="flex h-9 w-9 items-center justify-center rounded-full bg-[#D92323] text-white transition-colors hover:bg-[#B91C1C] active:scale-95"
                       >
                         <Plus className="h-4 w-4" />
                       </motion.button>

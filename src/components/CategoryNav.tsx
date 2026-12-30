@@ -34,7 +34,7 @@ export const CategoryNav: React.FC<CategoryNavProps> = ({
   return (
     <nav
       aria-label="Menu categories"
-      className="sticky top-16 z-30 border-b border-[#EBEBE8] bg-[#F7F7F5]/95 backdrop-blur-md"
+      className="sticky top-16 z-30 border-b border-[#EBEBE8] bg-[#FAFAFA]/95 backdrop-blur-md"
     >
       <div
         ref={navRef}
@@ -56,8 +56,8 @@ export const CategoryNav: React.FC<CategoryNavProps> = ({
               onClick={() => onSelectCategory(category.id)}
               className={`relative shrink-0 inline-flex items-center gap-2 rounded-full py-1.5 ps-1.5 pe-3.5 text-xs font-bold transition-colors sm:text-sm ${
                 isActive
-                  ? 'bg-[#111111] text-white'
-                  : 'border border-[#EBEBE8] bg-white text-[#111111] hover:border-[#111111]/30'
+                  ? 'bg-[#D92323] text-white shadow-sm'
+                  : 'border border-[#EBEBE8] bg-[#FFFFFF] text-[#111111] hover:border-[#D92323]/30'
               }`}
             >
               {thumbSrc && (
@@ -67,7 +67,7 @@ export const CategoryNav: React.FC<CategoryNavProps> = ({
                   aria-hidden="true"
                   loading="lazy"
                   className={`h-6 w-6 shrink-0 rounded-full object-cover ${
-                    isActive ? 'ring-1 ring-white/25' : 'bg-[#F7F7F5]'
+                    isActive ? 'ring-1 ring-white/30' : 'bg-[#FFFFFF]'
                   }`}
                 />
               )}
@@ -75,7 +75,7 @@ export const CategoryNav: React.FC<CategoryNavProps> = ({
               {isActive && (
                 <motion.span
                   layoutId="activeCategoryDot"
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D92323]"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-white"
                   transition={{ type: 'spring', stiffness: 500, damping: 35 }}
                 />
               )}

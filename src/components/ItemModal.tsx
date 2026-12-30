@@ -133,14 +133,14 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
       className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#EBEBE8] bg-white shadow-2xl sm:rounded-3xl"
     >
       {/* Compact Hero Dish Image */}
-      <div className="relative h-40 w-full shrink-0 bg-[#F7F7F5] sm:h-48">
+      <div className="relative h-40 w-full shrink-0 bg-[#FFFFFF] sm:h-48">
         {showImage ? (
           <img
             key={item.image}
             src={item.image}
             alt={item.name[lang]}
             onError={() => setFailedUrl(item.image)}
-            className="h-full w-full object-cover"
+            className="h-full w-full object-cover object-center"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-[#F7F7F5]">
@@ -204,8 +204,8 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                     onClick={() => setSelectedSize(size.label)}
                     className={`flex flex-col items-center justify-center rounded-2xl border py-2 transition-colors ${
                       isSelected
-                        ? 'border-[#111111] bg-[#111111] text-white'
-                        : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#111111]/30'
+                        ? 'border-[#D92323] bg-[#D92323] text-white'
+                        : 'border-[#EBEBE8] bg-[#F7F7F5] text-[#111111] hover:border-[#D92323]/30'
                     }`}
                   >
                     <span className="font-display text-sm font-extrabold">
@@ -248,15 +248,15 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                     onClick={() => {
                       if (!isSupSoldOut) toggleExtra(sup.id);
                     }}
-                    className={`relative flex flex-col rounded-xl border bg-white p-1.5 text-center transition-all ${
+                    className={`relative flex flex-col rounded-xl border bg-[#FFFFFF] p-1.5 text-center transition-all ${
                       isSupSoldOut
                         ? 'cursor-not-allowed border-[#EBEBE8] opacity-50 grayscale'
                         : isChecked
-                          ? 'border-[#111111] ring-1 ring-[#111111] active:scale-[0.97]'
-                          : 'border-[#EBEBE8] hover:border-[#111111]/30 active:scale-[0.97]'
+                          ? 'border-[#D92323] ring-1 ring-[#D92323] active:scale-[0.97]'
+                          : 'border-[#EBEBE8] hover:border-[#D92323]/30 active:scale-[0.97]'
                     }`}
                   >
-                    <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#F7F7F5]">
+                    <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#FFFFFF]">
                       {hasSupImage ? (
                         <img
                           key={sup.image}
@@ -278,7 +278,7 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                       )}
 
                       {isChecked && (
-                        <span className="absolute top-1.5 end-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#111111] text-white shadow-xs">
+                        <span className="absolute top-1.5 end-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#D92323] text-white shadow-xs">
                           <Check className="h-3 w-3 stroke-[2.5]" />
                         </span>
                       )}
@@ -328,15 +328,15 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                     onClick={() => {
                       if (!isSideSoldOut) toggleSide(side.id);
                     }}
-                    className={`relative flex flex-col rounded-xl border bg-white p-1.5 text-center transition-all ${
+                    className={`relative flex flex-col rounded-xl border bg-[#FFFFFF] p-1.5 text-center transition-all ${
                       isSideSoldOut
                         ? 'cursor-not-allowed border-[#EBEBE8] opacity-50 grayscale'
                         : isChecked
-                          ? 'border-[#111111] ring-1 ring-[#111111] active:scale-[0.97]'
-                          : 'border-[#EBEBE8] hover:border-[#111111]/30 active:scale-[0.97]'
+                          ? 'border-[#D92323] ring-1 ring-[#D92323] active:scale-[0.97]'
+                          : 'border-[#EBEBE8] hover:border-[#D92323]/30 active:scale-[0.97]'
                     }`}
                   >
-                    <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#F7F7F5]">
+                    <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#FFFFFF]">
                       {hasSideImage ? (
                         <img
                           key={side.image}
@@ -358,7 +358,7 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                       )}
 
                       {isChecked && (
-                        <span className="absolute top-1.5 end-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#111111] text-white shadow-xs">
+                        <span className="absolute top-1.5 end-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#D92323] text-white shadow-xs">
                           <Check className="h-3 w-3 stroke-[2.5]" />
                         </span>
                       )}
@@ -442,7 +442,7 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
         <button
           type="button"
           onClick={handleConfirm}
-          className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#111111] px-5 py-3 text-sm font-bold text-white transition-transform hover:bg-[#111111]/90 active:scale-[0.98]"
+          className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#D92323] px-5 py-3 text-sm font-bold text-white transition-all hover:bg-[#B91C1C] active:scale-[0.98]"
         >
           <span>{UI_COPY.addToOrder[lang]}</span>
           <span aria-hidden="true">•</span>

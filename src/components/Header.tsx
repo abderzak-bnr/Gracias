@@ -126,8 +126,8 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => onToggleLang('fr')}
               className={`rounded-full px-2.5 py-1 text-xs font-bold transition-colors ${
                 lang === 'fr'
-                  ? 'bg-[#111111] text-white'
-                  : 'text-[#666663] hover:text-[#111111]'
+                  ? 'bg-[#D92323] text-white'
+                  : 'text-[#666666] hover:text-[#111111]'
               }`}
             >
               FR
@@ -137,8 +137,8 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => onToggleLang('ar')}
               className={`rounded-full px-2.5 py-1 text-xs font-bold transition-colors ${
                 lang === 'ar'
-                  ? 'bg-[#111111] text-white'
-                  : 'text-[#666663] hover:text-[#111111]'
+                  ? 'bg-[#D92323] text-white'
+                  : 'text-[#666666] hover:text-[#111111]'
               }`}
             >
               AR

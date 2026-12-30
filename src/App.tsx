@@ -367,7 +367,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5] text-[#111111] pb-28">
+    <div className="min-h-screen bg-[#FAFAFA] text-[#111111] pb-28">
       <Header
         lang={lang}
         onToggleLang={setLang}
@@ -394,7 +394,7 @@ export function App() {
       {isMenuLoading || !hasMenuLoaded ? (
         <>
           {/* Skeleton Category Pills */}
-          <div className="sticky top-16 z-30 border-b border-[#EBEBE8] bg-[#F7F7F5]/95 backdrop-blur-md">
+          <div className="sticky top-16 z-30 border-b border-[#EBEBE8] bg-[#FAFAFA]/95 backdrop-blur-md">
             <div className="no-scrollbar mx-auto flex max-w-6xl items-center gap-2 overflow-x-auto px-4 py-3 sm:px-6">
               {[84, 92, 108, 96, 88].map((w, idx) => (
                 <div
@@ -493,7 +493,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="mt-4 rounded-full bg-[#111111] px-5 py-2 text-xs font-bold text-white"
+                  className="mt-4 rounded-full bg-[#D92323] px-5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#B91C1C]"
                 >
                   {UI_COPY.resetSearch[lang]}
                 </button>
