@@ -23,6 +23,7 @@ import type {
 } from '../types/admin';
 
 const SOUND_STORAGE_KEY = 'soundEnabled';
+const FALLBACK_POLL_INTERVAL_MS = 6000;
 
 function loadInitialSoundEnabled(): boolean {
   if (typeof window === 'undefined') return true;
@@ -38,12 +39,16 @@ function loadInitialSoundEnabled(): boolean {
   }
 }
 
-function playChimeTone(ctx: AudioContext) {
+async function playChimeTone(ctx: AudioContext): Promise<void> {
   try {
     if (ctx.state === 'suspended') {
-      void ctx.resume();
+      await ctx.resume();
     }
-    const now = ctx.currentTime;
+    if (ctx.state !== 'running') {
+      return;
+    }
+
+    const now = ctx.currentTime + 0.01;
 
     const playNote = (freq: number, start: number, duration: number) => {
       const osc = ctx.createOscillator();
@@ -51,7 +56,7 @@ function playChimeTone(ctx: AudioContext) {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, start);
       gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.32, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.48, start + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -59,11 +64,12 @@ function playChimeTone(ctx: AudioContext) {
       osc.stop(start + duration + 0.02);
     };
 
-    // Crisp 2-tone restaurant order chime (A5 -> D6)
+    // Crisp 3-tone restaurant order chime (A5 -> D6 -> E6)
     playNote(880, now, 0.22);
-    playNote(1174.66, now + 0.16, 0.34);
+    playNote(1174.66, now + 0.16, 0.24);
+    playNote(1318.51, now + 0.34, 0.38);
   } catch {
-    // Ignore audio errors when blocked
+    // Ignore audio errors when blocked by browser autoplay policy
   }
 }
 
@@ -86,7 +92,7 @@ export function useAdminOrders() {
   const seenOrderIdsRef = useRef<Set<string>>(
     new Set(loadLocalOrders().map((o) => o.id))
   );
-  const hasSeededOrdersRef = useRef<boolean>(loadLocalOrders().length > 0);
+  const hasSeededOrdersRef = useRef<boolean>(false);
 
   useEffect(() => {
     soundEnabledRef.current = isSoundEnabled;
@@ -95,11 +101,7 @@ export function useAdminOrders() {
   // Keep local state in sync with disk hydration, POS orders, and settings changes
   useEffect(() => {
     const syncLocalOrders = () => {
-      const local = loadLocalOrders();
-      for (const ord of local) {
-        seenOrderIdsRef.current.add(ord.id);
-      }
-      setOrders(local);
+      setOrders(loadLocalOrders());
     };
     const syncLocalSettings = () => {
       const s = loadLocalPosSettings();
@@ -107,7 +109,11 @@ export function useAdminOrders() {
       setLocalOnly(s.localOnlyMode);
     };
     const handleHydrated = () => {
-      syncLocalOrders();
+      const local = loadLocalOrders();
+      for (const ord of local) {
+        seenOrderIdsRef.current.add(ord.id);
+      }
+      setOrders(local);
       syncLocalSettings();
     };
 
@@ -169,7 +175,7 @@ export function useAdminOrders() {
       if (!soundEnabledRef.current) return;
       const ctx = ensureAudioContext();
       if (!ctx) return;
-      playChimeTone(ctx);
+      void playChimeTone(ctx);
     },
     [ensureAudioContext]
   );
@@ -185,74 +191,95 @@ export function useAdminOrders() {
       if (next) {
         const ctx = ensureAudioContext();
         if (ctx) {
-          playChimeTone(ctx);
+          void playChimeTone(ctx);
         }
       }
       return next;
     });
   }, [ensureAudioContext]);
 
-  const fetchOrdersSnapshot = useCallback(async () => {
-    if (
-      !supabase ||
-      isLocalOnlyMode() ||
-      (typeof navigator !== 'undefined' && !navigator.onLine)
-    ) {
-      return;
-    }
+  const fetchOrdersSnapshot = useCallback(
+    async (options?: { detectNewPending?: boolean }) => {
+      if (
+        !supabase ||
+        isLocalOnlyMode() ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        return;
+      }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), SUPABASE_TIMEOUT_MS);
+      const detectNewPending = Boolean(options?.detectNewPending);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SUPABASE_TIMEOUT_MS);
 
-    try {
-      const [ordersRes, settingsRes] = await withTimeout(
-        Promise.all([
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (supabase as any)
-            .from('orders')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(100)
-            .abortSignal(controller.signal),
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (supabase as any)
-            .from('store_settings')
-            .select('*')
-            .eq('id', 1)
-            .maybeSingle()
-            .abortSignal(controller.signal),
-        ]),
-        SUPABASE_TIMEOUT_MS
-      );
+      try {
+        const [ordersRes, settingsRes] = await withTimeout(
+          Promise.all([
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (supabase as any)
+              .from('orders')
+              .select('*')
+              .order('created_at', { ascending: false })
+              .limit(100)
+              .abortSignal(controller.signal),
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (supabase as any)
+              .from('store_settings')
+              .select('*')
+              .eq('id', 1)
+              .maybeSingle()
+              .abortSignal(controller.signal),
+          ]),
+          SUPABASE_TIMEOUT_MS
+        );
 
-      if (!ordersRes.error && Array.isArray(ordersRes.data)) {
-        const fetched = ordersRes.data as AdminOrder[];
-        for (const ord of fetched) {
-          seenOrderIdsRef.current.add(ord.id);
+        if (!ordersRes.error && Array.isArray(ordersRes.data)) {
+          const fetched = ordersRes.data as AdminOrder[];
+          const newlyArrivedPending: AdminOrder[] = [];
+
+          for (const ord of fetched) {
+            if (!ord || !ord.id) continue;
+            const isUnseen = !seenOrderIdsRef.current.has(ord.id);
+            seenOrderIdsRef.current.add(ord.id);
+            if (
+              isUnseen &&
+              detectNewPending &&
+              hasSeededOrdersRef.current &&
+              ord.status === 'pending'
+            ) {
+              newlyArrivedPending.push(ord);
+            }
+          }
+
+          hasSeededOrdersRef.current = true;
+          const merged = mergeCloudOrdersIntoLocal(fetched);
+          setOrders(merged);
+
+          if (newlyArrivedPending.length > 0) {
+            triggerChimeForNewOrders(newlyArrivedPending);
+          }
         }
-        hasSeededOrdersRef.current = true;
-        const merged = mergeCloudOrdersIntoLocal(fetched);
-        setOrders(merged);
+        if (!settingsRes.error && settingsRes.data) {
+          const nextSettings: AdminStoreSettings = {
+            id: 1,
+            delivery_fee: Number(settingsRes.data.delivery_fee ?? 0),
+            is_accepting_orders: Boolean(settingsRes.data.is_accepting_orders),
+            printer_width:
+              settingsRes.data.printer_width === '58mm' ? '58mm' : '80mm',
+            print_kitchen_copy: Boolean(settingsRes.data.print_kitchen_copy),
+            stats_reset_at: settingsRes.data.stats_reset_at ?? null,
+          };
+          setStoreSettings(nextSettings);
+          updateOfflineStoreSettingsCache(nextSettings);
+        }
+      } catch {
+        // Offline / timeout / unreachable: preserve existing local orders & settings silently
+      } finally {
+        clearTimeout(timer);
       }
-      if (!settingsRes.error && settingsRes.data) {
-        const nextSettings: AdminStoreSettings = {
-          id: 1,
-          delivery_fee: Number(settingsRes.data.delivery_fee ?? 0),
-          is_accepting_orders: Boolean(settingsRes.data.is_accepting_orders),
-          printer_width:
-            settingsRes.data.printer_width === '58mm' ? '58mm' : '80mm',
-          print_kitchen_copy: Boolean(settingsRes.data.print_kitchen_copy),
-          stats_reset_at: settingsRes.data.stats_reset_at ?? null,
-        };
-        setStoreSettings(nextSettings);
-        updateOfflineStoreSettingsCache(nextSettings);
-      }
-    } catch {
-      // Offline / timeout / unreachable: preserve existing local orders & settings silently
-    } finally {
-      clearTimeout(timer);
-    }
-  }, []);
+    },
+    [triggerChimeForNewOrders]
+  );
 
   useEffect(() => {
     if (!supabase || localOnly) {
@@ -263,13 +290,14 @@ export function useAdminOrders() {
 
     async function loadInitial() {
       try {
-        await fetchOrdersSnapshot();
+        await fetchOrdersSnapshot({ detectNewPending: false });
       } finally {
+        hasSeededOrdersRef.current = true;
         if (isMounted) setIsLoading(false);
       }
     }
 
-    loadInitial();
+    void loadInitial();
 
     const channel = client
       .channel('gracias-admin-orders')
@@ -280,17 +308,16 @@ export function useAdminOrders() {
           if (isLocalOnlyMode()) return;
           const next = payload.new as AdminOrder;
           if (!next || !next.id) return;
+
+          // Check unseen BEFORE upsertLocalOrder (which dispatches LOCAL_ORDERS_EVENT synchronously)
+          const isUnseen = !seenOrderIdsRef.current.has(next.id);
+          seenOrderIdsRef.current.add(next.id);
+
           const updated = upsertLocalOrder(next);
           setOrders(updated);
-          if (!hasSeededOrdersRef.current) {
-            seenOrderIdsRef.current.add(next.id);
-            return;
-          }
-          if (!seenOrderIdsRef.current.has(next.id)) {
-            seenOrderIdsRef.current.add(next.id);
-            if (next.status === 'pending') {
-              triggerChimeForNewOrders([next]);
-            }
+
+          if (isUnseen && hasSeededOrdersRef.current && next.status === 'pending') {
+            triggerChimeForNewOrders([next]);
           }
         }
       )
@@ -301,6 +328,7 @@ export function useAdminOrders() {
           if (isLocalOnlyMode()) return;
           const next = payload.new as AdminOrder;
           if (!next || !next.id) return;
+          seenOrderIdsRef.current.add(next.id);
           updateLocalOrderPatch(next.id, next);
           setOrders(loadLocalOrders());
         }
@@ -340,8 +368,15 @@ export function useAdminOrders() {
       )
       .subscribe();
 
+    // Resilient 6s fallback poll in case Realtime WebSocket disconnects or drops an INSERT
+    const pollInterval = setInterval(() => {
+      if (!isMounted || isLocalOnlyMode()) return;
+      void fetchOrdersSnapshot({ detectNewPending: true });
+    }, FALLBACK_POLL_INTERVAL_MS);
+
     return () => {
       isMounted = false;
+      clearInterval(pollInterval);
       client.removeChannel(channel);
     };
   }, [fetchOrdersSnapshot, triggerChimeForNewOrders, localOnly]);
@@ -466,6 +501,6 @@ export function useAdminOrders() {
     acceptAndPrintOrder,
     rejectOrder,
     reprintOrder,
-    refreshOrders: fetchOrdersSnapshot,
+    refreshOrders: () => fetchOrdersSnapshot({ detectNewPending: false }),
   };
 }
