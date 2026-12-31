@@ -57,7 +57,11 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
   const [note, setNote] = useState('');
   const [isNoteOpen, setIsNoteOpen] = useState(false);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [failedUpsellUrls, setFailedUpsellUrls] = useState<
+    Record<string, string>
+  >({});
+  const [loadedUpsellUrls, setLoadedUpsellUrls] = useState<
     Record<string, string>
   >({});
 
@@ -139,13 +143,23 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
       {/* Compact Hero Dish Image */}
       <div className="relative h-40 w-full shrink-0 bg-[#FFFFFF] sm:h-48">
         {showImage ? (
-          <img
-            key={item.image}
-            src={item.image}
-            alt={item.name[lang]}
-            onError={() => setFailedUrl(item.image)}
-            className="h-full w-full object-cover object-center"
-          />
+          <>
+            {loadedUrl !== item.image && (
+              <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+            )}
+            <img
+              key={item.image}
+              src={item.image}
+              alt={item.name[lang]}
+              loading="eager"
+              decoding="async"
+              onLoad={() => setLoadedUrl(item.image)}
+              onError={() => setFailedUrl(item.image)}
+              className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
+                loadedUrl === item.image ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          </>
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-[#F7F7F5]">
             <span className="font-display text-sm font-bold text-[#111111]">
@@ -262,19 +276,35 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                   >
                     <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#FFFFFF]">
                       {hasSupImage ? (
-                        <img
-                          key={sup.image}
-                          src={sup.image}
-                          alt={sup.name[lang]}
-                          loading="lazy"
-                          onError={() =>
-                            setFailedUpsellUrls((prev) => ({
-                              ...prev,
-                              [imgKey]: sup.image ?? '',
-                            }))
-                          }
-                          className="h-full w-full object-cover object-center"
-                        />
+                        <>
+                          {loadedUpsellUrls[imgKey] !== sup.image && (
+                            <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+                          )}
+                          <img
+                            key={sup.image}
+                            src={sup.image}
+                            alt={sup.name[lang]}
+                            loading="lazy"
+                            decoding="async"
+                            onLoad={() =>
+                              setLoadedUpsellUrls((prev) => ({
+                                ...prev,
+                                [imgKey]: sup.image ?? '',
+                              }))
+                            }
+                            onError={() =>
+                              setFailedUpsellUrls((prev) => ({
+                                ...prev,
+                                [imgKey]: sup.image ?? '',
+                              }))
+                            }
+                            className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
+                              loadedUpsellUrls[imgKey] === sup.image
+                                ? 'opacity-100'
+                                : 'opacity-0'
+                            }`}
+                          />
+                        </>
                       ) : (
                         <div className="flex h-full w-full items-center justify-center bg-[#F7F7F5]">
                           <Utensils className="h-4 w-4 text-[#666663]/45" />
@@ -342,19 +372,35 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                   >
                     <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#FFFFFF]">
                       {hasSideImage ? (
-                        <img
-                          key={side.image}
-                          src={side.image}
-                          alt={side.name[lang]}
-                          loading="lazy"
-                          onError={() =>
-                            setFailedUpsellUrls((prev) => ({
-                              ...prev,
-                              [imgKey]: side.image,
-                            }))
-                          }
-                          className="h-full w-full object-cover object-center"
-                        />
+                        <>
+                          {loadedUpsellUrls[imgKey] !== side.image && (
+                            <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+                          )}
+                          <img
+                            key={side.image}
+                            src={side.image}
+                            alt={side.name[lang]}
+                            loading="lazy"
+                            decoding="async"
+                            onLoad={() =>
+                              setLoadedUpsellUrls((prev) => ({
+                                ...prev,
+                                [imgKey]: side.image,
+                              }))
+                            }
+                            onError={() =>
+                              setFailedUpsellUrls((prev) => ({
+                                ...prev,
+                                [imgKey]: side.image,
+                              }))
+                            }
+                            className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
+                              loadedUpsellUrls[imgKey] === side.image
+                                ? 'opacity-100'
+                                : 'opacity-0'
+                            }`}
+                          />
+                        </>
                       ) : (
                         <div className="flex h-full w-full items-center justify-center bg-[#F7F7F5]">
                           <Utensils className="h-4 w-4 text-[#666663]/45" />
@@ -413,7 +459,7 @@ const ItemModalContent: React.FC<ItemModalContentProps> = ({
                 autoFocus
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                className="mt-1.5 w-full resize-none rounded-2xl border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-2 text-sm text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none"
+                className="mt-1.5 w-full touch-manipulation resize-none rounded-2xl border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-2 text-base text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none sm:text-sm"
               />
             </div>
           )}

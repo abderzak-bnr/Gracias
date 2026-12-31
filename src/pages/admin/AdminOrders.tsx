@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { lazy, Suspense, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bike,
@@ -17,8 +17,13 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { ThermalReceiptTemplate } from '../../components/admin/ThermalReceiptTemplate';
 import { formatOrderItemLine } from '../../lib/orderFormat';
+
+const ThermalReceiptTemplate = lazy(() =>
+  import('../../components/admin/ThermalReceiptTemplate').then((m) => ({
+    default: m.ThermalReceiptTemplate,
+  }))
+);
 import {
   toAdminOrderPreview,
   type OfflineQueuedOrder,
@@ -713,12 +718,16 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       )}
 
       {/* Thermal Receipt Visual Preview Modal */}
-      <ThermalReceiptTemplate
-        order={previewOrder}
-        settings={storeSettings}
-        lang={lang}
-        onClose={() => setPreviewOrder(null)}
-      />
+      {previewOrder && (
+        <Suspense fallback={null}>
+          <ThermalReceiptTemplate
+            order={previewOrder}
+            settings={storeSettings}
+            lang={lang}
+            onClose={() => setPreviewOrder(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

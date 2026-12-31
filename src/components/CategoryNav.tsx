@@ -65,7 +65,10 @@ export const CategoryNav: React.FC<CategoryNavProps> = ({
                   src={thumbSrc}
                   alt=""
                   aria-hidden="true"
+                  width={24}
+                  height={24}
                   loading="lazy"
+                  decoding="async"
                   className={`h-6 w-6 shrink-0 rounded-full object-cover ${
                     isActive ? 'ring-1 ring-white/30' : 'bg-[#FFFFFF]'
                   }`}

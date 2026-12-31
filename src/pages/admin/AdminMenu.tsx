@@ -874,6 +874,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
                         src={item.image_url}
                         alt={item.name_fr}
                         loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                     ) : (

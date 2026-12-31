@@ -13,6 +13,7 @@ interface MenuCardProps {
   item: MenuItem;
   lang: Language;
   orderItems: OrderLineItem[];
+  isAboveFold?: boolean;
   onSelect: (item: MenuItem, initialSize?: 'M' | 'L' | 'XL') => void;
   onQuickAdd: (item: MenuItem, selectedSize?: 'M' | 'L' | 'XL') => void;
   onQuickRemove: (item: MenuItem, selectedSize?: 'M' | 'L' | 'XL') => void;
@@ -22,6 +23,7 @@ export const MenuCard: React.FC<MenuCardProps> = ({
   item,
   lang,
   orderItems,
+  isAboveFold = false,
   onSelect,
   onQuickAdd,
   onQuickRemove,
@@ -72,21 +74,23 @@ export const MenuCard: React.FC<MenuCardProps> = ({
           {showImage ? (
             <>
               {!isImageLoaded && (
-                <div className="absolute inset-0 animate-pulse bg-[#FAFAFA]" />
+                <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
               )}
               <img
                 key={item.image}
                 src={item.image}
                 alt={item.name[lang]}
-                loading="lazy"
+                loading={isAboveFold ? 'eager' : 'lazy'}
+                fetchPriority={isAboveFold ? 'high' : undefined}
+                decoding="async"
                 onLoad={() => setLoadedUrl(item.image)}
                 onError={() => setFailedUrl(item.image)}
-                className={`h-full w-full object-cover object-center transition-all duration-200 ${
-                  isImageLoaded ? 'opacity-100' : 'opacity-0'
-                } ${
-                  isSoldOut
-                    ? 'grayscale opacity-55'
-                    : 'group-hover:-translate-y-1 active:scale-105'
+                className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
+                  isImageLoaded
+                    ? isSoldOut
+                      ? 'opacity-55 grayscale'
+                      : 'opacity-100 group-hover:-translate-y-1 active:scale-105'
+                    : 'opacity-0'
                 }`}
               />
             </>

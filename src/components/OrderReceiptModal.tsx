@@ -110,10 +110,16 @@ const ReceiptContent: React.FC<ReceiptContentProps> = ({
           <ReceiptPrinter.Paper key={`${order.id}-${replayCount}`}>
             {/* Top Brand Mark */}
             <div className="flex flex-col items-center text-center">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#D92323] font-display text-[9px] font-extrabold text-white">
-                Gracias
-              </div>
-              <h2 className="mt-2 text-base font-extrabold tracking-[0.2em] text-[#111111]">
+              <img
+                src="/logo/photo_2026-12-28_17-07-10-Photoroom%20(1).png"
+                alt="Gracias"
+                width={64}
+                height={64}
+                loading="eager"
+                decoding="async"
+                className="h-16 w-16 object-contain"
+              />
+              <h2 className="mt-1.5 text-base font-extrabold tracking-[0.2em] text-[#111111]">
                 GRACIAS
               </h2>
               <p className="mt-0.5 text-[10px] text-[#666663]">

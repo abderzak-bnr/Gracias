@@ -56,8 +56,9 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
 
       {/* Horizontal Snap-Scroll Strip */}
       <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:px-6">
-        {curatedItems.map((item) => {
+        {curatedItems.map((item, idx) => {
           const isSoldOut = item.isAvailable === false;
+          const isAboveFold = idx < 4;
           const quantity = orderItems
             .filter((line) => line.item.id === item.id)
             .reduce((sum, line) => sum + line.quantity, 0);
@@ -81,13 +82,15 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
                   {item.image && failedUrls[item.id] !== item.image ? (
                     <>
                       {loadedUrls[item.id] !== item.image && (
-                        <div className="absolute inset-0 animate-pulse bg-[#FAFAFA]" />
+                        <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
                       )}
                       <img
                         key={item.image}
                         src={item.image}
                         alt={item.name[lang]}
-                        loading="lazy"
+                        loading={isAboveFold ? 'eager' : 'lazy'}
+                        fetchPriority={isAboveFold ? 'high' : undefined}
+                        decoding="async"
                         onLoad={() =>
                           setLoadedUrls((prev) => ({
                             ...prev,
@@ -100,14 +103,12 @@ export const BestSellersStrip: React.FC<BestSellersStripProps> = ({
                             [item.id]: item.image,
                           }))
                         }
-                        className={`h-full w-full object-cover object-center transition-all duration-200 ${
+                        className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
                           loadedUrls[item.id] === item.image
-                            ? 'opacity-100'
+                            ? isSoldOut
+                              ? 'opacity-55 grayscale'
+                              : 'opacity-100 group-hover:scale-105'
                             : 'opacity-0'
-                        } ${
-                          isSoldOut
-                            ? 'grayscale opacity-55'
-                            : 'group-hover:scale-105'
                         }`}
                       />
                     </>

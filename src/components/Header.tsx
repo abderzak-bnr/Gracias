@@ -57,6 +57,11 @@ export const Header: React.FC<HeaderProps> = ({
             <img
               src="/logo.png?v=2"
               alt="Gracias Logo"
+              width={40}
+              height={40}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
               className="h-full w-full object-cover object-center"
             />
           </div>
@@ -174,7 +179,7 @@ export const Header: React.FC<HeaderProps> = ({
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder={UI_COPY.searchPlaceholder[lang]}
-                  className="w-full rounded-full border border-[#EBEBE8] bg-[#F7F7F5] py-2 ps-10 pe-9 text-sm text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none"
+                  className="w-full touch-manipulation rounded-full border border-[#EBEBE8] bg-[#F7F7F5] py-2 ps-10 pe-9 text-base text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none sm:text-sm"
                 />
                 {searchQuery && (
                   <button

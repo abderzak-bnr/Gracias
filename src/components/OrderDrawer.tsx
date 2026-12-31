@@ -518,7 +518,7 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                                     placeholder={
                                       DRAWER_COPY.tablePlaceholder[lang]
                                     }
-                                    className="w-full rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none"
+                                    className="w-full touch-manipulation rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-2.5 text-base text-[#111111] placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none"
                                   />
                                 </motion.div>
                               )
@@ -544,7 +544,7 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                                     placeholder={
                                       DRAWER_COPY.phonePlaceholder[lang]
                                     }
-                                    className={`w-full rounded-xl border bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111111] placeholder:text-[#666663] focus:bg-white focus:outline-none ${
+                                    className={`w-full touch-manipulation rounded-xl border bg-[#F7F7F5] px-3.5 py-2.5 text-base text-[#111111] placeholder:text-[#666663] focus:bg-white focus:outline-none ${
                                       phoneError
                                         ? 'border-[#D92323]'
                                         : 'border-[#EBEBE8] focus:border-[#111111]'
@@ -569,7 +569,7 @@ export const OrderDrawer: React.FC<OrderDrawerProps> = ({
                                     placeholder={
                                       DRAWER_COPY.addressPlaceholder[lang]
                                     }
-                                    className={`w-full rounded-xl border bg-[#F7F7F5] px-3.5 py-2.5 text-sm text-[#111111] placeholder:text-[#666663] focus:bg-white focus:outline-none ${
+                                    className={`w-full touch-manipulation rounded-xl border bg-[#F7F7F5] px-3.5 py-2.5 text-base text-[#111111] placeholder:text-[#666663] focus:bg-white focus:outline-none ${
                                       addressError
                                         ? 'border-[#D92323]'
                                         : 'border-[#EBEBE8] focus:border-[#111111]'

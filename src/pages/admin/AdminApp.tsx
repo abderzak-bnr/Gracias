@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2 } from 'lucide-react';
 import { useAdminOrders } from '../../hooks/useAdminOrders';
@@ -13,12 +13,25 @@ import {
 import { supabase } from '../../lib/supabase';
 import type { AdminLanguage, AdminTabId } from '../../types/admin';
 import { AdminLayout } from './AdminLayout';
-import { AdminLogin } from './AdminLogin';
-import { AdminMenu } from './AdminMenu';
-import { AdminOrders } from './AdminOrders';
-import { AdminPOS } from './AdminPOS';
-import { AdminSettings } from './AdminSettings';
-import { AdminStats } from './AdminStats';
+
+const AdminLogin = lazy(() =>
+  import('./AdminLogin').then((m) => ({ default: m.AdminLogin }))
+);
+const AdminMenu = lazy(() =>
+  import('./AdminMenu').then((m) => ({ default: m.AdminMenu }))
+);
+const AdminOrders = lazy(() =>
+  import('./AdminOrders').then((m) => ({ default: m.AdminOrders }))
+);
+const AdminPOS = lazy(() =>
+  import('./AdminPOS').then((m) => ({ default: m.AdminPOS }))
+);
+const AdminSettings = lazy(() =>
+  import('./AdminSettings').then((m) => ({ default: m.AdminSettings }))
+);
+const AdminStats = lazy(() =>
+  import('./AdminStats').then((m) => ({ default: m.AdminStats }))
+);
 
 const ADMIN_LANG_STORAGE_KEY = 'gracias_admin_lang';
 
@@ -87,33 +100,41 @@ function AuthenticatedAdminShell({
       onDismissSyncedToast={dismissSyncedToast}
       onManualSync={() => void triggerSync()}
     >
-      {activeTab === 'orders' && (
-        <AdminOrders
-          lang={lang}
-          orders={orders}
-          storeSettings={storeSettings}
-          isLoading={isOrdersLoading}
-          isSoundEnabled={isSoundEnabled}
-          onToggleSound={toggleSound}
-          onAcceptAndPrint={acceptAndPrintOrder}
-          onRejectOrder={rejectOrder}
-          onReprintOrder={reprintOrder}
-          offlineQueue={queue}
-          isOnline={isOnline}
-          isSyncing={isSyncing}
-          onManualSync={() => void triggerSync()}
-        />
-      )}
-      {activeTab === 'pos' && (
-        <AdminPOS
-          lang={lang}
-          storeSettings={storeSettings}
-          onOfflineOrderQueued={refreshQueue}
-        />
-      )}
-      {activeTab === 'menu' && <AdminMenu lang={lang} />}
-      {activeTab === 'stats' && <AdminStats lang={lang} />}
-      {activeTab === 'settings' && <AdminSettings lang={lang} />}
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center rounded-2xl border border-[#EBEBE8] bg-white p-12">
+            <Loader2 className="h-6 w-6 animate-spin text-[#111111]" />
+          </div>
+        }
+      >
+        {activeTab === 'orders' && (
+          <AdminOrders
+            lang={lang}
+            orders={orders}
+            storeSettings={storeSettings}
+            isLoading={isOrdersLoading}
+            isSoundEnabled={isSoundEnabled}
+            onToggleSound={toggleSound}
+            onAcceptAndPrint={acceptAndPrintOrder}
+            onRejectOrder={rejectOrder}
+            onReprintOrder={reprintOrder}
+            offlineQueue={queue}
+            isOnline={isOnline}
+            isSyncing={isSyncing}
+            onManualSync={() => void triggerSync()}
+          />
+        )}
+        {activeTab === 'pos' && (
+          <AdminPOS
+            lang={lang}
+            storeSettings={storeSettings}
+            onOfflineOrderQueued={refreshQueue}
+          />
+        )}
+        {activeTab === 'menu' && <AdminMenu lang={lang} />}
+        {activeTab === 'stats' && <AdminStats lang={lang} />}
+        {activeTab === 'settings' && <AdminSettings lang={lang} />}
+      </Suspense>
     </AdminLayout>
   );
 }
@@ -308,7 +329,17 @@ export function AdminApp() {
   const isAuthenticated = Boolean(session || offlineEmail);
 
   if (!isAuthenticated) {
-    return <AdminLogin lang={lang} onToggleLang={setLang} />;
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-[#F7F7F5]">
+            <Loader2 className="h-6 w-6 animate-spin text-[#111111]" />
+          </div>
+        }
+      >
+        <AdminLogin lang={lang} onToggleLang={setLang} />
+      </Suspense>
+    );
   }
 
   return (

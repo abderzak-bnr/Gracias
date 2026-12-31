@@ -114,6 +114,9 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
   const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>(
     {}
   );
+  const [loadedImageIds, setLoadedImageIds] = useState<Record<string, string>>(
+    {}
+  );
   const [offlineSavedOrderNum, setOfflineSavedOrderNum] = useState<
     string | null
   >(null);
@@ -642,7 +645,8 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
 
         {/* Touch-Friendly Food Grid */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
-          {filteredFoodItems.map((item) => {
+          {filteredFoodItems.map((item, idx) => {
+            const isAboveFold = idx < 6;
             const qtyInTicket = ticket
               .filter((l) => l.item.id === item.id)
               .reduce((sum, l) => sum + l.qty, 0);
@@ -674,18 +678,35 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
                 <div>
                   <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F7F7F5]">
                     {item.image_url && !brokenImageIds[item.id] ? (
-                      <img
-                        src={item.image_url}
-                        alt={lang === 'ar' ? item.name_ar : item.name_fr}
-                        loading="lazy"
-                        onError={() =>
-                          setBrokenImageIds((prev) => ({
-                            ...prev,
-                            [item.id]: true,
-                          }))
-                        }
-                        className="h-full w-full object-cover"
-                      />
+                      <>
+                        {loadedImageIds[item.id] !== item.image_url && (
+                          <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+                        )}
+                        <img
+                          src={item.image_url}
+                          alt={lang === 'ar' ? item.name_ar : item.name_fr}
+                          loading={isAboveFold ? 'eager' : 'lazy'}
+                          fetchPriority={isAboveFold ? 'high' : undefined}
+                          decoding="async"
+                          onLoad={() =>
+                            setLoadedImageIds((prev) => ({
+                              ...prev,
+                              [item.id]: item.image_url ?? '',
+                            }))
+                          }
+                          onError={() =>
+                            setBrokenImageIds((prev) => ({
+                              ...prev,
+                              [item.id]: true,
+                            }))
+                          }
+                          className={`h-full w-full object-cover transition-opacity duration-300 ${
+                            loadedImageIds[item.id] === item.image_url
+                              ? 'opacity-100'
+                              : 'opacity-0'
+                          }`}
+                        />
+                      </>
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-[#999994]">
                         <Utensils className="h-5 w-5" />
@@ -1077,20 +1098,36 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
 
               <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#F7F7F5]">
                 {addon.image_url && !brokenImageIds[addon.id] ? (
-                  <img
-                    src={addon.image_url}
-                    alt={lang === 'ar' ? addon.name_ar : addon.name_fr}
-                    loading="lazy"
-                    onError={() =>
-                      setBrokenImageIds((prev) => ({
-                        ...prev,
-                        [addon.id]: true,
-                      }))
-                    }
-                    className={`h-full w-full object-cover object-center ${
-                      disabled ? 'grayscale' : ''
-                    }`}
-                  />
+                  <>
+                    {loadedImageIds[addon.id] !== addon.image_url && (
+                      <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+                    )}
+                    <img
+                      src={addon.image_url}
+                      alt={lang === 'ar' ? addon.name_ar : addon.name_fr}
+                      loading="lazy"
+                      decoding="async"
+                      onLoad={() =>
+                        setLoadedImageIds((prev) => ({
+                          ...prev,
+                          [addon.id]: addon.image_url ?? '',
+                        }))
+                      }
+                      onError={() =>
+                        setBrokenImageIds((prev) => ({
+                          ...prev,
+                          [addon.id]: true,
+                        }))
+                      }
+                      className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
+                        loadedImageIds[addon.id] === addon.image_url
+                          ? disabled
+                            ? 'opacity-100 grayscale'
+                            : 'opacity-100'
+                          : 'opacity-0'
+                      }`}
+                    />
+                  </>
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-[#999994]">
                     <Utensils className="h-5 w-5" />

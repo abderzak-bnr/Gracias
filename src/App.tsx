@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   RESTAURANT_INFO,
   UI_COPY,
@@ -18,9 +26,19 @@ import { HeroTour } from './components/HeroTour';
 import { CategoryNav } from './components/CategoryNav';
 import { BestSellersStrip } from './components/BestSellersStrip';
 import { MenuCard } from './components/MenuCard';
-import { ItemModal } from './components/ItemModal';
-import { OrderDrawer, type OrderDrawerTab } from './components/OrderDrawer';
-import { OrderReceiptModal } from './components/OrderReceiptModal';
+import type { OrderDrawerTab } from './components/OrderDrawer';
+
+const ItemModal = lazy(() =>
+  import('./components/ItemModal').then((m) => ({ default: m.ItemModal }))
+);
+const OrderDrawer = lazy(() =>
+  import('./components/OrderDrawer').then((m) => ({ default: m.OrderDrawer }))
+);
+const OrderReceiptModal = lazy(() =>
+  import('./components/OrderReceiptModal').then((m) => ({
+    default: m.OrderReceiptModal,
+  }))
+);
 
 const ORDER_HISTORY_STORAGE_KEY = 'gracias_order_history';
 
@@ -534,7 +552,7 @@ export function App() {
               </div>
             ) : (
               <div className="space-y-10">
-                {visibleCategories.map((category) => (
+                {visibleCategories.map((category, catIdx) => (
                   <section
                     key={category.id}
                     data-category-id={category.id}
@@ -558,12 +576,13 @@ export function App() {
                     </div>
 
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                      {category.items.map((item) => (
+                      {category.items.map((item, itemIdx) => (
                         <MenuCard
                           key={item.id}
                           item={item}
                           lang={lang}
                           orderItems={orderItems}
+                          isAboveFold={catIdx === 0 && itemIdx < 4}
                           onSelect={(selected, initialSize) => {
                             if (
                               selected.hideSupplements &&
@@ -604,57 +623,63 @@ export function App() {
         </p>
       </footer>
 
-      {/* Modals & Drawers */}
-      <ItemModal
-        item={
-          modalSelection
-            ? (menuItems.find((i) => i.id === modalSelection.item.id) ??
-              modalSelection.item)
-            : null
-        }
-        initialSize={modalSelection?.initialSize}
-        insideExtras={insideExtras}
-        sideItems={sideItems}
-        lang={lang}
-        onClose={() => setModalSelection(null)}
-        onAddToOrder={handleAddToOrder}
-      />
+      {/* Modals & Drawers (Code-Split via React.lazy) */}
+      <Suspense fallback={null}>
+        {modalSelection && (
+          <ItemModal
+            item={
+              menuItems.find((i) => i.id === modalSelection.item.id) ??
+              modalSelection.item
+            }
+            initialSize={modalSelection.initialSize}
+            insideExtras={insideExtras}
+            sideItems={sideItems}
+            lang={lang}
+            onClose={() => setModalSelection(null)}
+            onAddToOrder={handleAddToOrder}
+          />
+        )}
 
-      <OrderDrawer
-        items={orderItems}
-        orderHistory={orderHistory}
-        lang={lang}
-        isOpen={isOrderOpen}
-        activeTab={orderTab}
-        deliveryFee={deliveryFee}
-        lockedMode={lockedOrderMode}
-        isAcceptingOrders={isAcceptingOrders}
-        isSubmitting={isSubmittingOrder}
-        submitError={orderSubmitError}
-        onTabChange={setOrderTab}
-        onOpen={() => {
-          setOrderSubmitError(null);
-          setOrderTab('current');
-          setIsOrderOpen(true);
-        }}
-        onClose={() => {
-          setOrderSubmitError(null);
-          setIsOrderOpen(false);
-        }}
-        onUpdateQuantity={handleUpdateQuantity}
-        onClear={handleClearOrder}
-        onCheckout={handleCheckout}
-        onViewReceipt={handleViewReceipt}
-        onReorder={handleReorder}
-      />
+        {(orderItems.length > 0 || isOrderOpen) && (
+          <OrderDrawer
+            items={orderItems}
+            orderHistory={orderHistory}
+            lang={lang}
+            isOpen={isOrderOpen}
+            activeTab={orderTab}
+            deliveryFee={deliveryFee}
+            lockedMode={lockedOrderMode}
+            isAcceptingOrders={isAcceptingOrders}
+            isSubmitting={isSubmittingOrder}
+            submitError={orderSubmitError}
+            onTabChange={setOrderTab}
+            onOpen={() => {
+              setOrderSubmitError(null);
+              setOrderTab('current');
+              setIsOrderOpen(true);
+            }}
+            onClose={() => {
+              setOrderSubmitError(null);
+              setIsOrderOpen(false);
+            }}
+            onUpdateQuantity={handleUpdateQuantity}
+            onClear={handleClearOrder}
+            onCheckout={handleCheckout}
+            onViewReceipt={handleViewReceipt}
+            onReorder={handleReorder}
+          />
+        )}
 
-      <OrderReceiptModal
-        order={receiptModal?.order ?? null}
-        lang={lang}
-        isOpen={Boolean(receiptModal)}
-        onClose={() => setReceiptModal(null)}
-        replayAnimation={receiptModal?.replayAnimation ?? true}
-      />
+        {receiptModal && (
+          <OrderReceiptModal
+            order={receiptModal.order}
+            lang={lang}
+            isOpen={Boolean(receiptModal)}
+            onClose={() => setReceiptModal(null)}
+            replayAnimation={receiptModal.replayAnimation}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
