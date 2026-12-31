@@ -73,6 +73,7 @@ export function isMainDishCategory(
     combined.includes('برجر') ||
     combined.includes('برغر') ||
     combined.includes('ساندوي') ||
+    combined.includes('سندوي') ||
     combined.includes('تاكو') ||
     combined.includes('بوتين') ||
     combined.includes('سلط')

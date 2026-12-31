@@ -14,9 +14,25 @@ import {
   X,
 } from 'lucide-react';
 import {
+  compressImageToWebP,
   deleteMenuImageIfOwned,
   uploadMenuImage,
 } from '../../lib/imageUpload';
+import { SUPABASE_TIMEOUT_MS, withTimeout } from '../../lib/localPosStorage';
+import {
+  LOCAL_MENU_EVENT,
+  LOCAL_SETTINGS_EVENT,
+  POS_STORAGE_HYDRATED_EVENT,
+  enqueueOfflineMutation,
+  isLocalOnlyMode,
+  loadOfflineMenuCache,
+  removeLocalCategory,
+  removeLocalMenuItem,
+  saveOfflineMenuCache,
+  upsertLocalCategory,
+  upsertLocalMenuItem,
+} from '../../lib/offlinePOS';
+import { syncOfflineOrdersQueue } from '../../lib/offlineSync';
 import {
   isSafeCategorySlug,
   mapSafeErrorMessage,
@@ -118,10 +134,36 @@ function formatKb(kb: number): string {
   return `${kb} KB`;
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Impossible de lire l’image.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function generateLocalId(): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return `local-${rand}`;
+}
+
 export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
-  const [categories, setCategories] = useState<AdminCategory[]>([]);
-  const [items, setItems] = useState<AdminMenuItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(supabase));
+  const [categories, setCategories] = useState<AdminCategory[]>(
+    () => loadOfflineMenuCache()?.categories ?? []
+  );
+  const [items, setItems] = useState<AdminMenuItem[]>(
+    () => loadOfflineMenuCache()?.menuItems ?? []
+  );
+  const [localOnly, setLocalOnly] = useState<boolean>(() => isLocalOnlyMode());
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    if (!supabase || isLocalOnlyMode()) return false;
+    const cached = loadOfflineMenuCache();
+    return !(cached && cached.menuItems.length > 0);
+  });
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -166,47 +208,85 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   const [catError, setCatError] = useState<string | null>(null);
   const [isSavingCat, setIsSavingCat] = useState(false);
 
+  // Sync with disk hydration and external local menu changes
   useEffect(() => {
-    if (!supabase) return;
+    const syncLocal = () => {
+      const cached = loadOfflineMenuCache();
+      if (cached) {
+        setCategories(cached.categories);
+        setItems(cached.menuItems);
+      }
+      setIsLoading(false);
+    };
+    const syncSettings = () => setLocalOnly(isLocalOnlyMode());
+    window.addEventListener(LOCAL_MENU_EVENT, syncLocal);
+    window.addEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocal);
+    window.addEventListener(LOCAL_SETTINGS_EVENT, syncSettings);
+    return () => {
+      window.removeEventListener(LOCAL_MENU_EVENT, syncLocal);
+      window.removeEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocal);
+      window.removeEventListener(LOCAL_SETTINGS_EVENT, syncSettings);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || localOnly) {
+      return;
+    }
     const client = supabase;
     let isMounted = true;
 
     async function loadAll() {
+      if (
+        isLocalOnlyMode() ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        if (isMounted) setIsLoading(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SUPABASE_TIMEOUT_MS);
+
       try {
-        const [catRes, itemRes] = await Promise.all([
-          client
-            .from('categories')
-            .select('*')
-            .order('sort_order', { ascending: true }),
-          client
-            .from('menu_items')
-            .select('*')
-            .order('sort_order', { ascending: true }),
-        ]);
+        const [catRes, itemRes] = await withTimeout(
+          Promise.all([
+            client
+              .from('categories')
+              .select('*')
+              .order('sort_order', { ascending: true })
+              .abortSignal(controller.signal),
+            client
+              .from('menu_items')
+              .select('*')
+              .order('sort_order', { ascending: true })
+              .abortSignal(controller.signal),
+          ]),
+          SUPABASE_TIMEOUT_MS
+        );
 
         if (!isMounted) return;
-        if (catRes.error) {
-          setGlobalError(
-            mapSafeErrorMessage(
-              catRes.error,
-              'Impossible de charger les catégories.'
-            )
-          );
-        } else if (catRes.data) {
-          setCategories(catRes.data as AdminCategory[]);
-        }
+        const nextCats =
+          !catRes.error && catRes.data
+            ? (catRes.data as AdminCategory[])
+            : null;
+        const nextItems =
+          !itemRes.error && itemRes.data
+            ? (itemRes.data as AdminMenuItem[])
+            : null;
 
-        if (itemRes.error) {
-          setGlobalError(
-            mapSafeErrorMessage(
-              itemRes.error,
-              'Impossible de charger le menu.'
-            )
-          );
-        } else if (itemRes.data) {
-          setItems(itemRes.data as AdminMenuItem[]);
+        if (nextCats) setCategories(nextCats);
+        if (nextItems) setItems(nextItems);
+        if (nextCats && nextItems) {
+          saveOfflineMenuCache({
+            categories: nextCats,
+            menuItems: nextItems,
+          });
         }
+      } catch {
+        // Offline or Supabase unreachable: stay cleanly on cached disk menu.json
       } finally {
+        clearTimeout(timer);
         if (isMounted) setIsLoading(false);
       }
     }
@@ -219,23 +299,34 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'categories' },
         (payload) => {
+          if (isLocalOnlyMode()) return;
           if (payload.eventType === 'INSERT') {
             const next = payload.new as AdminCategory;
-            setCategories((prev) =>
-              [...prev.filter((c) => c.id !== next.id), next].sort(
+            setCategories((prev) => {
+              const updated = [...prev.filter((c) => c.id !== next.id), next].sort(
                 (a, b) => a.sort_order - b.sort_order
-              )
-            );
+              );
+              saveOfflineMenuCache({ categories: updated });
+              return updated;
+            });
           } else if (payload.eventType === 'UPDATE') {
             const next = payload.new as AdminCategory;
-            setCategories((prev) =>
-              prev
+            setCategories((prev) => {
+              const updated = prev
                 .map((c) => (c.id === next.id ? next : c))
-                .sort((a, b) => a.sort_order - b.sort_order)
-            );
+                .sort((a, b) => a.sort_order - b.sort_order);
+              saveOfflineMenuCache({ categories: updated });
+              return updated;
+            });
           } else if (payload.eventType === 'DELETE') {
             const oldId = (payload.old as Partial<AdminCategory>).id;
-            if (oldId) setCategories((prev) => prev.filter((c) => c.id !== oldId));
+            if (oldId) {
+              setCategories((prev) => {
+                const updated = prev.filter((c) => c.id !== oldId);
+                saveOfflineMenuCache({ categories: updated });
+                return updated;
+              });
+            }
           }
         }
       )
@@ -243,23 +334,34 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'menu_items' },
         (payload) => {
+          if (isLocalOnlyMode()) return;
           if (payload.eventType === 'INSERT') {
             const next = payload.new as AdminMenuItem;
-            setItems((prev) =>
-              [...prev.filter((i) => i.id !== next.id), next].sort(
+            setItems((prev) => {
+              const updated = [...prev.filter((i) => i.id !== next.id), next].sort(
                 (a, b) => a.sort_order - b.sort_order
-              )
-            );
+              );
+              saveOfflineMenuCache({ menuItems: updated });
+              return updated;
+            });
           } else if (payload.eventType === 'UPDATE') {
             const next = payload.new as AdminMenuItem;
-            setItems((prev) =>
-              prev
+            setItems((prev) => {
+              const updated = prev
                 .map((i) => (i.id === next.id ? next : i))
-                .sort((a, b) => a.sort_order - b.sort_order)
-            );
+                .sort((a, b) => a.sort_order - b.sort_order);
+              saveOfflineMenuCache({ menuItems: updated });
+              return updated;
+            });
           } else if (payload.eventType === 'DELETE') {
             const oldId = (payload.old as Partial<AdminMenuItem>).id;
-            if (oldId) setItems((prev) => prev.filter((i) => i.id !== oldId));
+            if (oldId) {
+              setItems((prev) => {
+                const updated = prev.filter((i) => i.id !== oldId);
+                saveOfflineMenuCache({ menuItems: updated });
+                return updated;
+              });
+            }
           }
         }
       )
@@ -269,7 +371,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
       isMounted = false;
       client.removeChannel(channel);
     };
-  }, []);
+  }, [localOnly]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -296,73 +398,57 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
     [items]
   );
 
-  // Instant Availability Toggle
+  // Instant Local-First Availability Toggle
   const toggleAvailability = async (item: AdminMenuItem) => {
-    if (!supabase) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setGlobalError(MENU_COPY.offlineRequired[lang]);
-      return;
-    }
     const nextVal = !item.is_available;
+    const updatedItem: AdminMenuItem = { ...item, is_available: nextVal };
     setGlobalError(null);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any)
-      .from('menu_items')
-      .update({ is_available: nextVal })
-      .eq('id', item.id);
+    setItems(upsertLocalMenuItem(updatedItem));
 
-    if (error) {
-      setGlobalError(
-        mapSafeErrorMessage(error, 'Impossible de modifier la disponibilité.')
-      );
-    } else {
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === item.id ? { ...i, is_available: nextVal } : i
-        )
-      );
+    if (!supabase || isLocalOnlyMode()) return;
+
+    const { id: _ignoreId, ...restPayload } = updatedItem;
+    void _ignoreId;
+    enqueueOfflineMutation({
+      type: 'menu_item_upsert',
+      itemId: item.id,
+      isNew: item.id.startsWith('local-'),
+      payload: restPayload,
+    });
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      void syncOfflineOrdersQueue({ force: true });
     }
   };
 
-  // Instant Best Seller Toggle
+  // Instant Local-First Best Seller Toggle
   const toggleBestSeller = async (item: AdminMenuItem) => {
-    if (!supabase) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setGlobalError(MENU_COPY.offlineRequired[lang]);
-      return;
-    }
     const nextVal = !item.is_best_seller;
     const nextOrder = nextVal ? bestSellersSorted.length + 1 : 0;
+    const updatedItem: AdminMenuItem = {
+      ...item,
+      is_best_seller: nextVal,
+      best_seller_order: nextOrder,
+    };
     setGlobalError(null);
+    setItems(upsertLocalMenuItem(updatedItem));
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any)
-      .from('menu_items')
-      .update({ is_best_seller: nextVal, best_seller_order: nextOrder })
-      .eq('id', item.id);
+    if (!supabase || isLocalOnlyMode()) return;
 
-    if (error) {
-      setGlobalError(
-        mapSafeErrorMessage(error, 'Impossible de modifier la disponibilité.')
-      );
-    } else {
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === item.id
-            ? { ...i, is_best_seller: nextVal, best_seller_order: nextOrder }
-            : i
-        )
-      );
+    const { id: _ignoreId, ...restPayload } = updatedItem;
+    void _ignoreId;
+    enqueueOfflineMutation({
+      type: 'menu_item_upsert',
+      itemId: item.id,
+      isNew: item.id.startsWith('local-'),
+      payload: restPayload,
+    });
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      void syncOfflineOrdersQueue({ force: true });
     }
   };
 
-  // Reorder Best Seller Up / Down
+  // Reorder Best Seller Up / Down (Local-First)
   const moveBestSeller = async (item: AdminMenuItem, direction: -1 | 1) => {
-    if (!supabase) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setGlobalError(MENU_COPY.offlineRequired[lang]);
-      return;
-    }
     const idx = bestSellersSorted.findIndex((i) => i.id === item.id);
     const swapIdx = idx + direction;
     if (idx === -1 || swapIdx < 0 || swapIdx >= bestSellersSorted.length) return;
@@ -372,26 +458,32 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
     const currentOrder = idx + 1;
     const targetOrder = swapIdx + 1;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = supabase as any;
-    await Promise.all([
-      client
-        .from('menu_items')
-        .update({ best_seller_order: targetOrder })
-        .eq('id', current.id),
-      client
-        .from('menu_items')
-        .update({ best_seller_order: currentOrder })
-        .eq('id', target.id),
-    ]);
+    const updatedCurrent: AdminMenuItem = {
+      ...current,
+      best_seller_order: targetOrder,
+    };
+    const updatedTarget: AdminMenuItem = {
+      ...target,
+      best_seller_order: currentOrder,
+    };
 
-    setItems((prev) =>
-      prev.map((i) => {
-        if (i.id === current.id) return { ...i, best_seller_order: targetOrder };
-        if (i.id === target.id) return { ...i, best_seller_order: currentOrder };
-        return i;
-      })
-    );
+    upsertLocalMenuItem(updatedCurrent);
+    setItems(upsertLocalMenuItem(updatedTarget));
+
+    if (!supabase || isLocalOnlyMode()) return;
+
+    for (const entry of [updatedCurrent, updatedTarget]) {
+      const { id, ...rest } = entry;
+      enqueueOfflineMutation({
+        type: 'menu_item_upsert',
+        itemId: id,
+        isNew: id.startsWith('local-'),
+        payload: rest,
+      });
+    }
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      void syncOfflineOrdersQueue({ force: true });
+    }
   };
 
   // Open Item Modal (New or Edit)
@@ -455,10 +547,6 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   };
 
   const handleImageFile = async (file: File) => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setItemModalError(MENU_COPY.offlineRequired[lang]);
-      return;
-    }
     setIsUploadingImage(true);
     setItemModalError(null);
     try {
@@ -467,14 +555,39 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
           ? formImageUrl
           : null;
 
-      const res = await uploadMenuImage(file);
-      setFormImageUrl(res.publicUrl);
-      setUploadStats(
-        `${formatKb(res.originalSizeKb)} → ${res.compressedSizeKb} KB WebP`
-      );
+      const offlineOrLocalOnly =
+        isLocalOnlyMode() ||
+        !supabase ||
+        (typeof navigator !== 'undefined' && !navigator.onLine);
 
-      if (previousTempUrl) {
-        await deleteMenuImageIfOwned(previousTempUrl).catch(() => {});
+      if (offlineOrLocalOnly) {
+        const compressed = await compressImageToWebP(file);
+        const dataUrl = await blobToDataUrl(compressed.blob);
+        setFormImageUrl(dataUrl);
+        setUploadStats(
+          `${formatKb(compressed.originalSizeKb)} → ${compressed.compressedSizeKb} KB WebP (local)`
+        );
+        return;
+      }
+
+      try {
+        const res = await withTimeout(uploadMenuImage(file), 6000);
+        setFormImageUrl(res.publicUrl);
+        setUploadStats(
+          `${formatKb(res.originalSizeKb)} → ${res.compressedSizeKb} KB WebP`
+        );
+
+        if (previousTempUrl) {
+          await deleteMenuImageIfOwned(previousTempUrl).catch(() => {});
+        }
+      } catch {
+        // Fallback cleanly to compressed local WebP data URL if cloud storage is unreachable
+        const compressed = await compressImageToWebP(file);
+        const dataUrl = await blobToDataUrl(compressed.blob);
+        setFormImageUrl(dataUrl);
+        setUploadStats(
+          `${formatKb(compressed.originalSizeKb)} → ${compressed.compressedSizeKb} KB WebP (local)`
+        );
       }
     } catch (err) {
       setItemModalError(
@@ -492,11 +605,6 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
 
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supabase) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setItemModalError(MENU_COPY.offlineRequired[lang]);
-      return;
-    }
 
     if (!formCategoryId || !formNameFr.trim() || !formNameAr.trim()) {
       setItemModalError(MENU_COPY.requiredFields[lang]);
@@ -533,7 +641,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
     setIsSavingItem(true);
     setItemModalError(null);
 
-    const payload = {
+    const payload: Omit<AdminMenuItem, 'id'> = {
       category_id: formCategoryId,
       name_fr: cleanNameFr,
       name_ar: cleanNameAr,
@@ -552,36 +660,35 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
     };
 
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const client = supabase as any;
+      const isNew = !editingItem;
+      const itemId = editingItem ? editingItem.id : generateLocalId();
+      const savedLocal: AdminMenuItem = { id: itemId, ...payload };
 
-      if (editingItem) {
-        const { error } = await client
-          .from('menu_items')
-          .update(payload)
-          .eq('id', editingItem.id);
-        if (error) {
-          setItemModalError(
-            mapSafeErrorMessage(error, 'Erreur lors de la mise à jour.')
-          );
-          return;
-        }
-      } else {
-        const { error } = await client.from('menu_items').insert(payload);
-        if (error) {
-          setItemModalError(
-            mapSafeErrorMessage(error, 'Erreur lors de la création.')
-          );
-          return;
-        }
-      }
-
-      // Clean up old Storage image if replaced or removed
-      if (formOriginalImageUrl && formOriginalImageUrl !== formImageUrl) {
-        await deleteMenuImageIfOwned(formOriginalImageUrl).catch(() => {});
-      }
-
+      // Local-first: update UI & menu.json immediately
+      setItems(upsertLocalMenuItem(savedLocal));
       setIsItemModalOpen(false);
+
+      if (supabase && !isLocalOnlyMode()) {
+        enqueueOfflineMutation({
+          type: 'menu_item_upsert',
+          itemId,
+          isNew,
+          payload,
+        });
+
+        // Clean up old Storage image in background if online
+        if (
+          formOriginalImageUrl &&
+          formOriginalImageUrl !== formImageUrl &&
+          (typeof navigator === 'undefined' || navigator.onLine)
+        ) {
+          void deleteMenuImageIfOwned(formOriginalImageUrl).catch(() => {});
+        }
+
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          void syncOfflineOrdersQueue({ force: true });
+        }
+      }
     } catch (err) {
       setItemModalError(
         mapSafeErrorMessage(err, 'Erreur lors de l’enregistrement.')
@@ -592,37 +699,34 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   };
 
   const handleConfirmDeleteItem = async () => {
-    if (!supabase || !deleteTarget) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setGlobalError(MENU_COPY.offlineRequired[lang]);
-      setDeleteTarget(null);
-      return;
-    }
+    if (!deleteTarget) return;
     setIsDeletingItem(true);
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any)
-        .from('menu_items')
-        .delete()
-        .eq('id', deleteTarget.id);
+      const target = deleteTarget;
+      setItems(removeLocalMenuItem(target.id));
+      setDeleteTarget(null);
 
-      if (error) {
-        setGlobalError(
-          mapSafeErrorMessage(error, 'Impossible de supprimer ce plat.')
-        );
-      } else {
-        if (deleteTarget.image_url) {
-          await deleteMenuImageIfOwned(deleteTarget.image_url).catch(() => {});
+      if (supabase && !isLocalOnlyMode()) {
+        enqueueOfflineMutation({
+          type: 'menu_item_delete',
+          itemId: target.id,
+        });
+        if (
+          target.image_url &&
+          (typeof navigator === 'undefined' || navigator.onLine)
+        ) {
+          void deleteMenuImageIfOwned(target.image_url).catch(() => {});
         }
-        setItems((prev) => prev.filter((i) => i.id !== deleteTarget.id));
-        setDeleteTarget(null);
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          void syncOfflineOrdersQueue({ force: true });
+        }
       }
     } finally {
       setIsDeletingItem(false);
     }
   };
 
-  // Category CRUD
+  // Category CRUD (Local-First)
   const openCategoryManager = () => {
     setEditingCategory(null);
     setCatSlug('');
@@ -635,11 +739,6 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
 
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supabase) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setCatError(MENU_COPY.offlineRequired[lang]);
-      return;
-    }
     const normalizedSlug = catSlug.trim().toLowerCase().replace(/\s+/g, '-');
     const cleanCatFr = sanitizeText(catNameFr, 80);
     const cleanCatAr = sanitizeText(catNameAr, 80);
@@ -653,7 +752,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
     setIsSavingCat(true);
     setCatError(null);
 
-    const payload = {
+    const payload: Omit<AdminCategory, 'id'> = {
       slug: normalizedSlug,
       name_fr: cleanCatFr,
       name_ar: cleanCatAr,
@@ -661,26 +760,21 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
     };
 
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const client = supabase as any;
-      if (editingCategory) {
-        const { error } = await client
-          .from('categories')
-          .update(payload)
-          .eq('id', editingCategory.id);
-        if (error) {
-          setCatError(
-            mapSafeErrorMessage(error, 'Impossible de mettre à jour la catégorie.')
-          );
-          return;
-        }
-      } else {
-        const { error } = await client.from('categories').insert(payload);
-        if (error) {
-          setCatError(
-            mapSafeErrorMessage(error, 'Impossible d’ajouter la catégorie.')
-          );
-          return;
+      const isNew = !editingCategory;
+      const categoryId = editingCategory ? editingCategory.id : generateLocalId();
+      const savedCat: AdminCategory = { id: categoryId, ...payload };
+
+      setCategories(upsertLocalCategory(savedCat));
+
+      if (supabase && !isLocalOnlyMode()) {
+        enqueueOfflineMutation({
+          type: 'category_upsert',
+          categoryId,
+          isNew,
+          payload,
+        });
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          void syncOfflineOrdersQueue({ force: true });
         }
       }
 
@@ -695,29 +789,22 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
   };
 
   const handleDeleteCategory = async (cat: AdminCategory) => {
-    if (!supabase) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setCatError(MENU_COPY.offlineRequired[lang]);
-      return;
-    }
     const hasItems = items.some((i) => i.category_id === cat.id);
     if (hasItems) {
       setCatError(MENU_COPY.categoryHasItems[lang]);
       return;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any)
-      .from('categories')
-      .delete()
-      .eq('id', cat.id);
+    setCategories(removeLocalCategory(cat.id));
 
-    if (error) {
-      setCatError(
-        mapSafeErrorMessage(error, 'Impossible de supprimer la catégorie.')
-      );
-    } else {
-      setCategories((prev) => prev.filter((c) => c.id !== cat.id));
+    if (supabase && !isLocalOnlyMode()) {
+      enqueueOfflineMutation({
+        type: 'category_delete',
+        categoryId: cat.id,
+      });
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        void syncOfflineOrdersQueue({ force: true });
+      }
     }
   };
 

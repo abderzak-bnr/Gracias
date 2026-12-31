@@ -14,6 +14,22 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { SUPABASE_TIMEOUT_MS, withTimeout } from '../../lib/localPosStorage';
+import {
+  LOCAL_MENU_EVENT,
+  LOCAL_ORDERS_EVENT,
+  LOCAL_SETTINGS_EVENT,
+  POS_STORAGE_HYDRATED_EVENT,
+  enqueueOfflineMutation,
+  isLocalOnlyMode,
+  loadLocalOrders,
+  loadLocalPosSettings,
+  loadOfflineMenuCache,
+  mergeCloudOrdersIntoLocal,
+  saveOfflineMenuCache,
+  updateOfflineStoreSettingsCache,
+} from '../../lib/offlinePOS';
+import { syncOfflineOrdersQueue } from '../../lib/offlineSync';
 import {
   buildSmoothAreaPaths,
   computeStatsAnalytics,
@@ -166,11 +182,21 @@ export const AdminStats: React.FC<AdminStatsProps> = ({ lang }) => {
     new Date().toISOString().slice(0, 10)
   );
 
-  const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [menuItems, setMenuItems] = useState<AdminMenuItem[]>([]);
-  const [categories, setCategories] = useState<AdminCategory[]>([]);
-  const [statsResetAt, setStatsResetAt] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(supabase));
+  const [orders, setOrders] = useState<AdminOrder[]>(() => loadLocalOrders());
+  const [menuItems, setMenuItems] = useState<AdminMenuItem[]>(
+    () => loadOfflineMenuCache()?.menuItems ?? []
+  );
+  const [categories, setCategories] = useState<AdminCategory[]>(
+    () => loadOfflineMenuCache()?.categories ?? []
+  );
+  const [statsResetAt, setStatsResetAt] = useState<string | null>(
+    () => loadLocalPosSettings().storeSettings.stats_reset_at ?? null
+  );
+  const [localOnly, setLocalOnly] = useState<boolean>(() => isLocalOnlyMode());
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    if (!supabase || isLocalOnlyMode()) return false;
+    return loadLocalOrders().length === 0;
+  });
 
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('revenue');
   const [hoveredTrendIdx, setHoveredTrendIdx] = useState<number | null>(null);
@@ -191,52 +217,116 @@ export const AdminStats: React.FC<AdminStatsProps> = ({ lang }) => {
     [period, customStart, customEnd]
   );
 
+  // Stay in sync with local disk hydration, POS orders, menu edits, and settings
   useEffect(() => {
-    if (!supabase) return;
+    const syncLocal = () => {
+      setOrders(loadLocalOrders());
+      const cached = loadOfflineMenuCache();
+      if (cached) {
+        setMenuItems(cached.menuItems);
+        setCategories(cached.categories);
+      }
+      const settings = loadLocalPosSettings();
+      setStatsResetAt(settings.storeSettings.stats_reset_at ?? null);
+      setLocalOnly(settings.localOnlyMode);
+      setIsLoading(false);
+    };
+    window.addEventListener(LOCAL_ORDERS_EVENT, syncLocal);
+    window.addEventListener(LOCAL_MENU_EVENT, syncLocal);
+    window.addEventListener(LOCAL_SETTINGS_EVENT, syncLocal);
+    window.addEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocal);
+    return () => {
+      window.removeEventListener(LOCAL_ORDERS_EVENT, syncLocal);
+      window.removeEventListener(LOCAL_MENU_EVENT, syncLocal);
+      window.removeEventListener(LOCAL_SETTINGS_EVENT, syncLocal);
+      window.removeEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocal);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || localOnly) {
+      return;
+    }
     const client = supabase;
     let isMounted = true;
 
     async function loadStatsData() {
-      setIsLoading(true);
+      if (
+        isLocalOnlyMode() ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        if (isMounted) setIsLoading(false);
+        return;
+      }
+
+      if (loadLocalOrders().length === 0) {
+        setIsLoading(true);
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SUPABASE_TIMEOUT_MS);
+
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const sb = client as any;
-        const [ordersRes, menuRes, catRes, settingsRes] = await Promise.all([
-          sb
-            .from('orders')
-            .select('*')
-            .gte('created_at', bounds.prevStart.toISOString())
-            .lte('created_at', bounds.end.toISOString())
-            .order('created_at', { ascending: false }),
-          sb
-            .from('menu_items')
-            .select('*')
-            .order('sort_order', { ascending: true }),
-          sb
-            .from('categories')
-            .select('*')
-            .order('sort_order', { ascending: true }),
-          sb
-            .from('store_settings')
-            .select('stats_reset_at')
-            .eq('id', 1)
-            .maybeSingle(),
-        ]);
+        const [ordersRes, menuRes, catRes, settingsRes] = await withTimeout(
+          Promise.all([
+            sb
+              .from('orders')
+              .select('*')
+              .gte('created_at', bounds.prevStart.toISOString())
+              .lte('created_at', bounds.end.toISOString())
+              .order('created_at', { ascending: false })
+              .abortSignal(controller.signal),
+            sb
+              .from('menu_items')
+              .select('*')
+              .order('sort_order', { ascending: true })
+              .abortSignal(controller.signal),
+            sb
+              .from('categories')
+              .select('*')
+              .order('sort_order', { ascending: true })
+              .abortSignal(controller.signal),
+            sb
+              .from('store_settings')
+              .select('stats_reset_at')
+              .eq('id', 1)
+              .maybeSingle()
+              .abortSignal(controller.signal),
+          ]),
+          SUPABASE_TIMEOUT_MS
+        );
 
         if (!isMounted) return;
         if (!ordersRes.error && Array.isArray(ordersRes.data)) {
-          setOrders(ordersRes.data as AdminOrder[]);
+          const merged = mergeCloudOrdersIntoLocal(
+            ordersRes.data as AdminOrder[]
+          );
+          setOrders(merged);
         }
-        if (!menuRes.error && Array.isArray(menuRes.data)) {
-          setMenuItems(menuRes.data as AdminMenuItem[]);
-        }
-        if (!catRes.error && Array.isArray(catRes.data)) {
-          setCategories(catRes.data as AdminCategory[]);
+        const nextMenu =
+          !menuRes.error && Array.isArray(menuRes.data)
+            ? (menuRes.data as AdminMenuItem[])
+            : null;
+        const nextCats =
+          !catRes.error && Array.isArray(catRes.data)
+            ? (catRes.data as AdminCategory[])
+            : null;
+        if (nextMenu) setMenuItems(nextMenu);
+        if (nextCats) setCategories(nextCats);
+        if (nextMenu && nextCats) {
+          saveOfflineMenuCache({ categories: nextCats, menuItems: nextMenu });
         }
         if (!settingsRes.error && settingsRes.data) {
-          setStatsResetAt(settingsRes.data.stats_reset_at ?? null);
+          const nextReset = settingsRes.data.stats_reset_at ?? null;
+          setStatsResetAt(nextReset);
+          updateOfflineStoreSettingsCache({ stats_reset_at: nextReset });
         }
+      } catch {
+        // Offline / unreachable: keep rendering local disk orders & menu smoothly
       } finally {
+        clearTimeout(timer);
         if (isMounted) setIsLoading(false);
       }
     }
@@ -245,7 +335,7 @@ export const AdminStats: React.FC<AdminStatsProps> = ({ lang }) => {
     return () => {
       isMounted = false;
     };
-  }, [bounds]);
+  }, [bounds, localOnly]);
 
   const analytics = useMemo(
     () =>
@@ -262,30 +352,14 @@ export const AdminStats: React.FC<AdminStatsProps> = ({ lang }) => {
   );
 
   const handleConfirmReset = async () => {
-    if (!supabase || !isResetChecked || isResetting) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setResetFeedback({
-        type: 'error',
-        message: STATS_COPY.offlineRequired[lang],
-      });
-      return;
-    }
+    if (!isResetChecked || isResetting) return;
     setIsResetting(true);
     setResetFeedback(null);
     const nowIso = new Date().toISOString();
 
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any)
-        .from('store_settings')
-        .update({ stats_reset_at: nowIso })
-        .eq('id', 1);
-
-      if (error) {
-        setResetFeedback({ type: 'error', message: STATS_COPY.resetError[lang] });
-        return;
-      }
-
+      // Local-first: persist baseline reset immediately to settings.json
+      updateOfflineStoreSettingsCache({ stats_reset_at: nowIso });
       setStatsResetAt(nowIso);
       setIsResetModalOpen(false);
       setIsResetChecked(false);
@@ -294,6 +368,17 @@ export const AdminStats: React.FC<AdminStatsProps> = ({ lang }) => {
         message: STATS_COPY.resetSuccess[lang],
       });
       setTimeout(() => setResetFeedback(null), 4500);
+
+      // Push to Supabase in background when cloud sync is enabled
+      if (supabase && !isLocalOnlyMode()) {
+        enqueueOfflineMutation({
+          type: 'store_settings_update',
+          patch: { stats_reset_at: nowIso },
+        });
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          void syncOfflineOrdersQueue({ force: true });
+        }
+      }
     } catch {
       setResetFeedback({ type: 'error', message: STATS_COPY.resetError[lang] });
     } finally {

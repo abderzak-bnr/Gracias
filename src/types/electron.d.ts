@@ -27,6 +27,18 @@ export interface PosPrintThermalPayload {
   orderNumber: string;
 }
 
+export type PosStorageKey =
+  | 'orders.json'
+  | 'menu.json'
+  | 'sync-queue.json'
+  | 'counters.json'
+  | 'settings.json';
+
+export interface PosStorageBridge {
+  read: (key: PosStorageKey) => Promise<unknown>;
+  write: (key: PosStorageKey, data: unknown) => Promise<{ ok: boolean; error?: string }>;
+}
+
 export interface GraciasPOSBridge {
   isElectron: true;
   getPrinters: () => Promise<PosPrinterInfo[]>;
@@ -35,6 +47,12 @@ export interface GraciasPOSBridge {
   printThermal: (payload: PosPrintThermalPayload) => Promise<PosPrintResult>;
   printTest: (paperWidth: PosPaperWidth) => Promise<PosPrintResult>;
   getAppVersion: () => Promise<string>;
+  storage?: PosStorageBridge;
+  storageRead?: (key: PosStorageKey) => Promise<unknown>;
+  storageWrite?: (
+    key: PosStorageKey,
+    data: unknown
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 declare global {

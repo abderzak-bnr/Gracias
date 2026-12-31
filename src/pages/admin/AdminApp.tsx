@@ -4,8 +4,16 @@ import { Loader2 } from 'lucide-react';
 import { useAdminOrders } from '../../hooks/useAdminOrders';
 import { useOfflineSync } from '../../hooks/useOfflineSync';
 import {
+  SUPABASE_TIMEOUT_MS,
+  isElectronPos,
+  withTimeout,
+} from '../../lib/localPosStorage';
+import {
   clearOfflineAdminSession,
+  hasLocalCashierPin,
   hasLocalSupabaseAuthToken,
+  hydratePosStorage,
+  isLocalOnlyMode,
   isNetworkLikeError,
   loadOfflineAdminSession,
   saveOfflineAdminSession,
@@ -34,6 +42,7 @@ const AdminStats = lazy(() =>
 );
 
 const ADMIN_LANG_STORAGE_KEY = 'gracias_admin_lang';
+const DEFAULT_LOCAL_EMAIL = 'caisse@local.gracias';
 
 function loadInitialAdminLang(): AdminLanguage {
   if (typeof window === 'undefined') return 'fr';
@@ -71,6 +80,7 @@ function AuthenticatedAdminShell({
 
   const {
     isOnline,
+    isLocalOnly,
     queue,
     pendingSyncCount,
     isSyncing,
@@ -94,6 +104,7 @@ function AuthenticatedAdminShell({
       userEmail={userEmail}
       onLogout={onLogout}
       isOnline={isOnline}
+      isLocalOnly={isLocalOnly}
       pendingSyncCount={pendingSyncCount}
       isSyncing={isSyncing}
       syncedToastCount={syncedToastCount}
@@ -118,7 +129,7 @@ function AuthenticatedAdminShell({
             onAcceptAndPrint={acceptAndPrintOrder}
             onRejectOrder={rejectOrder}
             onReprintOrder={reprintOrder}
-            offlineQueue={queue}
+            offlineQueue={isLocalOnly ? [] : queue}
             isOnline={isOnline}
             isSyncing={isSyncing}
             onManualSync={() => void triggerSync()}
@@ -143,9 +154,7 @@ export function AdminApp() {
   const [lang, setLang] = useState<AdminLanguage>(loadInitialAdminLang);
   const [session, setSession] = useState<Session | null>(null);
   const [offlineEmail, setOfflineEmail] = useState<string | null>(null);
-  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(() =>
-    Boolean(supabase)
-  );
+  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
   const [isOnlineState, setIsOnlineState] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -172,30 +181,97 @@ export function AdminApp() {
   }, [lang]);
 
   useEffect(() => {
-    if (!supabase) return;
-    const client = supabase;
     let isMounted = true;
+    let authUnsubscribe: (() => void) | null = null;
 
-    const tryOfflineFallback = (networkFailure: boolean): boolean => {
+    async function bootstrapAuth() {
+      // 1. Hydrate Electron disk (userData/pos-data/*.json) or browser IndexedDB first
+      await hydratePosStorage();
+      if (!isMounted) return;
+
+      const inElectron = isElectronPos();
+      const localOnlyNow = isLocalOnlyMode();
       const savedAdmin = loadOfflineAdminSession();
-      const isCurrentlyOffline =
-        typeof navigator !== 'undefined' && !navigator.onLine;
 
-      if (
-        savedAdmin &&
-        (isCurrentlyOffline || networkFailure) &&
-        hasLocalSupabaseAuthToken()
-      ) {
-        setOfflineEmail(savedAdmin.email);
-        return true;
+      // 2. Local-Only Mode or missing Supabase config: never touch the network
+      if (localOnlyNow || !supabase) {
+        if (savedAdmin) {
+          setOfflineEmail(savedAdmin.email);
+        } else if (inElectron && !hasLocalCashierPin()) {
+          saveOfflineAdminSession(DEFAULT_LOCAL_EMAIL);
+          setOfflineEmail(DEFAULT_LOCAL_EMAIL);
+        }
+        setIsCheckingAuth(false);
+        return;
       }
-      return false;
-    };
 
-    client.auth
-      .getSession()
-      .then(({ data, error }) => {
+      const client = supabase;
+
+      const tryOfflineFallback = (networkFailure: boolean): boolean => {
+        const currentSaved = loadOfflineAdminSession();
+        // In Electron POS: NEVER lock out a previously signed-in cashier when cloud fails or token expires
+        if (inElectron && currentSaved) {
+          setOfflineEmail(currentSaved.email);
+          return true;
+        }
+        const isCurrentlyOffline =
+          typeof navigator !== 'undefined' && !navigator.onLine;
+        if (
+          currentSaved &&
+          (isCurrentlyOffline || networkFailure) &&
+          hasLocalSupabaseAuthToken()
+        ) {
+          setOfflineEmail(currentSaved.email);
+          return true;
+        }
+        return false;
+      };
+
+      // Subscribe to cloud auth events
+      const {
+        data: { subscription },
+      } = client.auth.onAuthStateChange((event, nextSession) => {
         if (!isMounted) return;
+        if (nextSession) {
+          setSession(nextSession);
+          setOfflineEmail(null);
+          if (nextSession.user.email) {
+            saveOfflineAdminSession(nextSession.user.email);
+          }
+          setIsCheckingAuth(false);
+          return;
+        }
+
+        if (event === 'SIGNED_OUT') {
+          // In Electron, only explicit handleLogout() clears the local session;
+          // expired/revoked cloud tokens while offline must NOT trap the cashier.
+          if (inElectron && loadOfflineAdminSession()) {
+            setSession(null);
+            setOfflineEmail(loadOfflineAdminSession()!.email);
+            setIsCheckingAuth(false);
+            return;
+          }
+          const currentlyOffline =
+            typeof navigator !== 'undefined' && !navigator.onLine;
+          if (!currentlyOffline || !tryOfflineFallback(false)) {
+            setSession(null);
+            setOfflineEmail(null);
+            clearOfflineAdminSession();
+          }
+        }
+        setIsCheckingAuth(false);
+      });
+      authUnsubscribe = () => subscription.unsubscribe();
+
+      // 3. Check Supabase session with strict 3s timeout so dead servers never hang boot
+      try {
+        const { data, error } = await withTimeout(
+          client.auth.getSession(),
+          SUPABASE_TIMEOUT_MS,
+          'Auth session check timed out'
+        );
+        if (!isMounted) return;
+
         if (data.session) {
           setSession(data.session);
           setOfflineEmail(null);
@@ -207,62 +283,49 @@ export function AdminApp() {
         } else if (!tryOfflineFallback(false)) {
           setSession(null);
         }
-        setIsCheckingAuth(false);
-      })
-      .catch((err) => {
+      } catch (err) {
         if (!isMounted) return;
         if (!tryOfflineFallback(isNetworkLikeError(err))) {
           setSession(null);
         }
-        setIsCheckingAuth(false);
-      });
-
-    const {
-      data: { subscription },
-    } = client.auth.onAuthStateChange((event, nextSession) => {
-      if (!isMounted) return;
-      if (nextSession) {
-        setSession(nextSession);
-        setOfflineEmail(null);
-        if (nextSession.user.email) {
-          saveOfflineAdminSession(nextSession.user.email);
-        }
-        setIsCheckingAuth(false);
-        return;
+      } finally {
+        if (isMounted) setIsCheckingAuth(false);
       }
+    }
 
-      // Only clear offline dashboard access on explicit sign-out while online
-      if (event === 'SIGNED_OUT') {
-        const currentlyOffline =
-          typeof navigator !== 'undefined' && !navigator.onLine;
-        if (!currentlyOffline || !tryOfflineFallback(false)) {
-          setSession(null);
-          setOfflineEmail(null);
-          clearOfflineAdminSession();
-        }
-      }
-      setIsCheckingAuth(false);
-    });
+    void bootstrapAuth();
 
     return () => {
       isMounted = false;
-      subscription.unsubscribe();
+      authUnsubscribe?.();
     };
   }, []);
 
   // When online returns while in offline-session fallback, silently re-verify auth
   useEffect(() => {
-    if (!supabase || !isOnlineState || session || !offlineEmail) return;
+    if (
+      !supabase ||
+      isLocalOnlyMode() ||
+      !isOnlineState ||
+      session ||
+      !offlineEmail
+    ) {
+      return;
+    }
     const client = supabase;
+    const inElectron = isElectronPos();
     let isMounted = true;
 
     async function verifyOnReconnect() {
       try {
-        const { data, error } = await client.auth.getSession();
+        const { data, error } = await withTimeout(
+          client.auth.getSession(),
+          SUPABASE_TIMEOUT_MS
+        );
         if (!isMounted) return;
 
         if (error) {
-          if (!isNetworkLikeError(error)) {
+          if (!inElectron && !isNetworkLikeError(error)) {
             clearOfflineAdminSession();
             setOfflineEmail(null);
             setSession(null);
@@ -271,12 +334,17 @@ export function AdminApp() {
         }
 
         if (data.session) {
-          const userRes = await client.auth.getUser();
+          const userRes = await withTimeout(
+            client.auth.getUser(),
+            SUPABASE_TIMEOUT_MS
+          );
           if (!isMounted) return;
           if (userRes.error && !isNetworkLikeError(userRes.error)) {
-            clearOfflineAdminSession();
-            setOfflineEmail(null);
-            setSession(null);
+            if (!inElectron) {
+              clearOfflineAdminSession();
+              setOfflineEmail(null);
+              setSession(null);
+            }
             return;
           }
           if (userRes.data.user) {
@@ -286,13 +354,13 @@ export function AdminApp() {
               saveOfflineAdminSession(userRes.data.user.email);
             }
           }
-        } else {
+        } else if (!inElectron) {
           clearOfflineAdminSession();
           setOfflineEmail(null);
         }
       } catch (err) {
         if (!isMounted) return;
-        if (!isNetworkLikeError(err)) {
+        if (!inElectron && !isNetworkLikeError(err)) {
           clearOfflineAdminSession();
           setOfflineEmail(null);
           setSession(null);
@@ -310,12 +378,18 @@ export function AdminApp() {
     clearOfflineAdminSession();
     setOfflineEmail(null);
     setSession(null);
-    if (!supabase) return;
+    if (!supabase || isLocalOnlyMode()) return;
     try {
-      await supabase.auth.signOut();
+      await withTimeout(supabase.auth.signOut(), SUPABASE_TIMEOUT_MS);
     } catch {
       await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
     }
+  };
+
+  const handleLocalUnlock = (email: string) => {
+    const resolved = email || DEFAULT_LOCAL_EMAIL;
+    saveOfflineAdminSession(resolved);
+    setOfflineEmail(resolved);
   };
 
   if (isCheckingAuth) {
@@ -337,7 +411,11 @@ export function AdminApp() {
           </div>
         }
       >
-        <AdminLogin lang={lang} onToggleLang={setLang} />
+        <AdminLogin
+          lang={lang}
+          onToggleLang={setLang}
+          onLocalUnlock={isElectronPos() ? handleLocalUnlock : undefined}
+        />
       </Suspense>
     );
   }

@@ -199,6 +199,24 @@ test('Electron IPC sender and payload validation', () => {
   });
   assert.equal(validPrint.ok, true);
   assert.match(validPrint.value.customerHtml, /Content-Security-Policy/);
+
+  // Persistent POS disk storage whitelist & payload validation
+  assert.equal(electronSecurity.validateStorageKey('orders.json').ok, true);
+  assert.equal(electronSecurity.validateStorageKey('settings.json').ok, true);
+  assert.equal(electronSecurity.validateStorageKey('../secrets.json').ok, false);
+  assert.equal(electronSecurity.validateStorageKey('pos-config.json').ok, false);
+  assert.equal(
+    electronSecurity.validateStorageWritePayload('menu.json', { ok: true }).ok,
+    true
+  );
+  assert.equal(
+    electronSecurity.validateStorageWritePayload('menu.json', undefined).ok,
+    false
+  );
+  assert.equal(
+    electronSecurity.validateStorageWritePayload('../../etc/passwd', {}).ok,
+    false
+  );
 });
 
 test('Customer order input validation & bounds', () => {

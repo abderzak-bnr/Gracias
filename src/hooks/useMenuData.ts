@@ -32,6 +32,7 @@ const SAVORY_CATEGORIES = new Set([
   'burgers',
   'sandwiches',
   'poutines',
+  'salads',
   'salades',
 ]);
 

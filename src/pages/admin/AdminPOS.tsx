@@ -15,21 +15,25 @@ import {
   X,
 } from 'lucide-react';
 import { isMainDishCategory } from '../../data/menuData';
+import { SUPABASE_TIMEOUT_MS, withTimeout } from '../../lib/localPosStorage';
 import { formatOrderItemLine } from '../../lib/orderFormat';
 import {
+  LOCAL_MENU_EVENT,
+  LOCAL_SETTINGS_EVENT,
+  POS_STORAGE_HYDRATED_EVENT,
   enqueueOfflineOrder,
-  isNetworkLikeError,
+  isLocalOnlyMode,
   loadOfflineMenuCache,
   saveOfflineMenuCache,
   toAdminOrderPreview,
 } from '../../lib/offlinePOS';
+import { syncOfflineOrdersQueue } from '../../lib/offlineSync';
 import { supabase } from '../../lib/supabase';
 import { printOrderTickets } from '../../lib/thermalPrinter';
 import type {
   AdminCategory,
   AdminLanguage,
   AdminMenuItem,
-  AdminOrder,
   AdminOrderItem,
   AdminOrderSupplement,
   AdminStoreSettings,
@@ -107,10 +111,11 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
     () => loadOfflineMenuCache()?.menuItems ?? []
   );
   const [isLoading, setIsLoading] = useState<boolean>(() => {
-    if (!supabase) return false;
+    if (!supabase || isLocalOnlyMode()) return false;
     const cached = loadOfflineMenuCache();
     return !(cached && cached.menuItems.length > 0);
   });
+  const [localOnly, setLocalOnly] = useState<boolean>(() => isLocalOnlyMode());
   const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>(
     {}
   );
@@ -145,28 +150,64 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
   const [printErrorMsg, setPrintErrorMsg] = useState<string | null>(null);
   const [successOrderNum, setSuccessOrderNum] = useState<string | null>(null);
 
+  // Sync with local disk hydration and AdminMenu local edits
   useEffect(() => {
-    if (!supabase) return;
+    const syncLocalMenu = () => {
+      const cached = loadOfflineMenuCache();
+      if (cached) {
+        setCategories(cached.categories);
+        setItems(cached.menuItems);
+      }
+      setIsLoading(false);
+    };
+    const syncLocalSettings = () => {
+      setLocalOnly(isLocalOnlyMode());
+    };
+    window.addEventListener(LOCAL_MENU_EVENT, syncLocalMenu);
+    window.addEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocalMenu);
+    window.addEventListener(LOCAL_SETTINGS_EVENT, syncLocalSettings);
+    return () => {
+      window.removeEventListener(LOCAL_MENU_EVENT, syncLocalMenu);
+      window.removeEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocalMenu);
+      window.removeEventListener(LOCAL_SETTINGS_EVENT, syncLocalSettings);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || localOnly) {
+      return;
+    }
     const client = supabase;
     let isMounted = true;
 
     async function loadMenu() {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (
+        isLocalOnlyMode() ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
         if (isMounted) setIsLoading(false);
         return;
       }
 
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SUPABASE_TIMEOUT_MS);
+
       try {
-        const [catRes, itemRes] = await Promise.all([
-          client
-            .from('categories')
-            .select('*')
-            .order('sort_order', { ascending: true }),
-          client
-            .from('menu_items')
-            .select('*')
-            .order('sort_order', { ascending: true }),
-        ]);
+        const [catRes, itemRes] = await withTimeout(
+          Promise.all([
+            client
+              .from('categories')
+              .select('*')
+              .order('sort_order', { ascending: true })
+              .abortSignal(controller.signal),
+            client
+              .from('menu_items')
+              .select('*')
+              .order('sort_order', { ascending: true })
+              .abortSignal(controller.signal),
+          ]),
+          SUPABASE_TIMEOUT_MS
+        );
 
         if (!isMounted) return;
         const nextCats =
@@ -190,6 +231,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
       } catch {
         // Keep cached categories/items when offline or unreachable
       } finally {
+        clearTimeout(timer);
         if (isMounted) setIsLoading(false);
       }
     }
@@ -202,23 +244,34 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'menu_items' },
         (payload) => {
+          if (isLocalOnlyMode()) return;
           if (payload.eventType === 'INSERT') {
             const next = payload.new as AdminMenuItem;
-            setItems((prev) =>
-              [...prev.filter((i) => i.id !== next.id), next].sort(
+            setItems((prev) => {
+              const updated = [...prev.filter((i) => i.id !== next.id), next].sort(
                 (a, b) => a.sort_order - b.sort_order
-              )
-            );
+              );
+              saveOfflineMenuCache({ menuItems: updated });
+              return updated;
+            });
           } else if (payload.eventType === 'UPDATE') {
             const next = payload.new as AdminMenuItem;
-            setItems((prev) =>
-              prev
+            setItems((prev) => {
+              const updated = prev
                 .map((i) => (i.id === next.id ? next : i))
-                .sort((a, b) => a.sort_order - b.sort_order)
-            );
+                .sort((a, b) => a.sort_order - b.sort_order);
+              saveOfflineMenuCache({ menuItems: updated });
+              return updated;
+            });
           } else if (payload.eventType === 'DELETE') {
             const oldId = (payload.old as Partial<AdminMenuItem>).id;
-            if (oldId) setItems((prev) => prev.filter((i) => i.id !== oldId));
+            if (oldId) {
+              setItems((prev) => {
+                const updated = prev.filter((i) => i.id !== oldId);
+                saveOfflineMenuCache({ menuItems: updated });
+                return updated;
+              });
+            }
           }
         }
       )
@@ -228,7 +281,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
       isMounted = false;
       client.removeChannel(channel);
     };
-  }, []);
+  }, [localOnly]);
 
   const visibleCategories = useMemo(
     () =>
@@ -452,25 +505,35 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
     const resolvedAddress =
       orderType === 'delivery' ? deliveryAddress.trim() || null : null;
 
-    const runOfflineFailover = async () => {
-      const queued = enqueueOfflineOrder({
-        client_tx_id: clientTxId,
-        order_type: orderType,
-        table_number: resolvedTable,
-        customer_phone: resolvedPhone,
-        delivery_address: resolvedAddress,
-        items: snapshotItems,
-        subtotal,
-        delivery_fee: deliveryFee,
-        total,
-      });
+    try {
+      const localOnlyNow = isLocalOnlyMode();
+      const hasCloud = Boolean(supabase) && !localOnlyNow;
+      const isCurrentlyOnline =
+        typeof navigator === 'undefined' ? true : navigator.onLine;
+
+      // Local-first: persist to orders.json + counters.json (+ sync-queue.json if cloud enabled) immediately
+      const localOrder = enqueueOfflineOrder(
+        {
+          client_tx_id: clientTxId,
+          order_type: orderType,
+          table_number: resolvedTable,
+          customer_phone: resolvedPhone,
+          delivery_address: resolvedAddress,
+          items: snapshotItems,
+          subtotal,
+          delivery_fee: deliveryFee,
+          total,
+        },
+        { queueForCloudSync: hasCloud }
+      );
 
       onOfflineOrderQueued?.();
 
+      // Print immediately without waiting on network / Supabase
       if (shouldPrint) {
         try {
           await printOrderTickets(
-            toAdminOrderPreview(queued),
+            toAdminOrderPreview(localOrder),
             effectiveSettings
           );
         } catch (printErr) {
@@ -479,7 +542,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
               ? printErr.message
               : 'Erreur d’impression';
           setPrintErrorMsg(
-            `${queued.offline_order_number} · ${POS_COPY.printErrorPrefix[lang]} ${reason}`
+            `${localOrder.offline_order_number} · ${POS_COPY.printErrorPrefix[lang]} ${reason}`
           );
         }
       }
@@ -487,104 +550,23 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
       setTicket([]);
       setTableNumber('');
       setCashReceived('');
-      setOfflineSavedOrderNum(queued.offline_order_number);
-      setTimeout(() => setOfflineSavedOrderNum(null), 5000);
-    };
 
-    try {
-      // Case A: Clearly offline -> immediately queue & print offline ticket
-      if (
-        !supabase ||
-        (typeof navigator !== 'undefined' && !navigator.onLine)
-      ) {
-        await runOfflineFailover();
-        return;
-      }
-
-      // Case B: Online check with 6s timeout -> auto-failover on network/timeout error
-      const controller = new AbortController();
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
-      const timeoutPromise = new Promise<never>((_resolve, reject) => {
-        timeoutId = setTimeout(() => {
-          controller.abort();
-          const err = new Error('Network request timed out');
-          err.name = 'AbortError';
-          reject(err);
-        }, 6000);
-      });
-
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const insertPromise = (supabase as any)
-          .from('orders')
-          .insert({
-            source: 'pos',
-            order_type: orderType,
-            table_number: resolvedTable,
-            customer_phone: resolvedPhone,
-            delivery_address: resolvedAddress,
-            status: 'accepted',
-            client_tx_id: clientTxId,
-            items: snapshotItems,
-            subtotal,
-            delivery_fee: deliveryFee,
-            total,
-          })
-          .select('*')
-          .single()
-          .abortSignal(controller.signal);
-
-        const { data, error } = await Promise.race([
-          insertPromise,
-          timeoutPromise,
-        ]);
-
-        if (error || !data) {
-          if (isNetworkLikeError(error)) {
-            await runOfflineFailover();
-            return;
-          }
-          setErrorMsg(POS_COPY.submitError[lang]);
-          return;
-        }
-
-        const savedOrder = data as AdminOrder;
-
-        if (shouldPrint) {
-          try {
-            await printOrderTickets(savedOrder, effectiveSettings);
-            const printedAt = new Date().toISOString();
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            await (supabase as any)
-              .from('orders')
-              .update({ printed_at: printedAt })
-              .eq('id', savedOrder.id);
-          } catch (printErr) {
-            const reason =
-              printErr instanceof Error
-                ? printErr.message
-                : 'Erreur d’impression';
-            setPrintErrorMsg(
-              `${savedOrder.order_number} · ${POS_COPY.printErrorPrefix[lang]} ${reason}`
-            );
-          }
-        }
-
-        setTicket([]);
-        setTableNumber('');
-        setCashReceived('');
-        setSuccessOrderNum(savedOrder.order_number);
+      if (!hasCloud || isCurrentlyOnline) {
+        setSuccessOrderNum(localOrder.offline_order_number);
         setTimeout(() => setSuccessOrderNum(null), 4000);
-      } catch (err) {
-        if (isNetworkLikeError(err)) {
-          await runOfflineFailover();
-          return;
-        }
-        setErrorMsg(POS_COPY.submitError[lang]);
-      } finally {
-        if (timeoutId) clearTimeout(timeoutId);
+      } else {
+        setOfflineSavedOrderNum(localOrder.offline_order_number);
+        setTimeout(() => setOfflineSavedOrderNum(null), 5000);
       }
+
+      // Push to Supabase completely in the background with strict 3s timeout
+      if (hasCloud && isCurrentlyOnline) {
+        void syncOfflineOrdersQueue({ force: true }).then(() => {
+          onOfflineOrderQueued?.();
+        });
+      }
+    } catch {
+      setErrorMsg(POS_COPY.submitError[lang]);
     } finally {
       setIsSubmitting(false);
     }

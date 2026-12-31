@@ -2,12 +2,27 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  HardDrive,
+  KeyRound,
   Loader2,
   Printer,
   RefreshCw,
   Save,
 } from 'lucide-react';
 import { AdminQrGenerator } from '../../components/admin/AdminQrGenerator';
+import { SUPABASE_TIMEOUT_MS, withTimeout } from '../../lib/localPosStorage';
+import {
+  LOCAL_SETTINGS_EVENT,
+  POS_STORAGE_HYDRATED_EVENT,
+  enqueueOfflineMutation,
+  hasLocalCashierPin,
+  isLocalOnlyMode,
+  loadLocalPosSettings,
+  setLocalCashierPin,
+  setLocalOnlyMode,
+  updateOfflineStoreSettingsCache,
+} from '../../lib/offlinePOS';
+import { syncOfflineOrdersQueue } from '../../lib/offlineSync';
 import { supabase } from '../../lib/supabase';
 import type { AdminLanguage, PrinterWidth } from '../../types/admin';
 import type { PosPrinterInfo } from '../../types/electron';
@@ -123,6 +138,53 @@ const SETTINGS_COPY = {
     fr: 'Erreur lors de l’impression test.',
     ar: 'حدث خطأ أثناء الطباعة التجريبية.',
   },
+  localSectionTitle: {
+    fr: 'Mode hors ligne & Résilience locale',
+    ar: 'العمل المحلي والنسخ الاحتياطي',
+  },
+  localOnlyLabel: {
+    fr: 'Mode Local Uniquement',
+    ar: 'الوضع المحلي فقط (بدون إنترنت)',
+  },
+  localOnlyHint: {
+    fr: 'Désactive toutes les requêtes Supabase. La caisse, le menu, les reçus et les statistiques fonctionnent 100 % sur le disque local.',
+    ar: 'يعطل جميع اتصالات Supabase. تعمل الكاشير والقائمة والطباعة والإحصائيات 100% محلياً دون أي أخطاء شبكة.',
+  },
+  localOnlyEnabledToast: {
+    fr: 'Mode Local Uniquement activé (enregistré sur disque).',
+    ar: 'تم تفعيل الوضع المحلي فقط وحفظه على القرص.',
+  },
+  localOnlyDisabledToast: {
+    fr: 'Synchronisation Supabase réactivée.',
+    ar: 'تم إعادة تفعيل المزامنة مع السحابة.',
+  },
+  pinLabel: {
+    fr: 'Code PIN Caisse local (optionnel)',
+    ar: 'رمز PIN محلي للكاشير (اختياري)',
+  },
+  pinHint: {
+    fr: 'Permet de déverrouiller la caisse Desktop sans connexion Internet.',
+    ar: 'يتيح فتح برنامج الكاشير محلياً حتى في حال انقطاع الإنترنت الدائم.',
+  },
+  pinPlaceholder: {
+    fr: 'Nouveau PIN (4 à 6 chiffres)',
+    ar: 'رمز جديد (4 إلى 6 أرقام)',
+  },
+  pinSaveBtn: { fr: 'Définir PIN', ar: 'حفظ الرمز' },
+  pinClearBtn: { fr: 'Supprimer PIN', ar: 'إزالة الرمز' },
+  pinConfiguredBadge: { fr: 'PIN actif', ar: 'الرمز مفعّل' },
+  pinSavedToast: {
+    fr: 'Code PIN local enregistré.',
+    ar: 'تم حفظ رمز PIN المحلي بنجاح.',
+  },
+  pinClearedToast: {
+    fr: 'Code PIN local supprimé.',
+    ar: 'تم حذف رمز PIN المحلي.',
+  },
+  pinValidationError: {
+    fr: 'Le code PIN doit contenir entre 4 et 6 chiffres.',
+    ar: 'يجب أن يتكون رمز PIN من 4 إلى 6 أرقام.',
+  },
 } as const;
 
 function printBrowserTestTicket(paperWidth: PrinterWidth): void {
@@ -201,12 +263,32 @@ function printBrowserTestTicket(paperWidth: PrinterWidth): void {
 }
 
 export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
-  const [isLoading, setIsLoading] = useState(() => Boolean(supabase));
+  const initialLocalSettings = loadLocalPosSettings();
+  const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isAcceptingOrders, setIsAcceptingOrders] = useState(true);
-  const [deliveryFee, setDeliveryFee] = useState('0');
-  const [printerWidth, setPrinterWidth] = useState<PrinterWidth>('80mm');
-  const [printKitchenCopy, setPrintKitchenCopy] = useState(false);
+  const [isAcceptingOrders, setIsAcceptingOrders] = useState(
+    initialLocalSettings.storeSettings.is_accepting_orders
+  );
+  const [deliveryFee, setDeliveryFee] = useState(
+    String(Math.round(Number(initialLocalSettings.storeSettings.delivery_fee ?? 0)))
+  );
+  const [printerWidth, setPrinterWidth] = useState<PrinterWidth>(
+    initialLocalSettings.storeSettings.printer_width
+  );
+  const [printKitchenCopy, setPrintKitchenCopy] = useState(
+    initialLocalSettings.storeSettings.print_kitchen_copy
+  );
+  const [localOnly, setLocalOnly] = useState<boolean>(
+    initialLocalSettings.localOnlyMode
+  );
+  const [pinConfigured, setPinConfigured] = useState<boolean>(() =>
+    hasLocalCashierPin()
+  );
+  const [pinDraft, setPinDraft] = useState('');
+  const [localNotice, setLocalNotice] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showSavedToast, setShowSavedToast] = useState(false);
 
@@ -266,33 +348,80 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
   }, [posBridge]);
 
   useEffect(() => {
-    if (!supabase) return;
+    const syncLocal = () => {
+      const local = loadLocalPosSettings();
+      setLocalOnly(local.localOnlyMode);
+      setPinConfigured(hasLocalCashierPin());
+      setIsAcceptingOrders(local.storeSettings.is_accepting_orders);
+      setDeliveryFee(
+        String(Math.round(Number(local.storeSettings.delivery_fee ?? 0)))
+      );
+      setPrinterWidth(local.storeSettings.printer_width);
+      setPrintKitchenCopy(local.storeSettings.print_kitchen_copy);
+    };
+    window.addEventListener(LOCAL_SETTINGS_EVENT, syncLocal);
+    window.addEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocal);
+    return () => {
+      window.removeEventListener(LOCAL_SETTINGS_EVENT, syncLocal);
+      window.removeEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocal);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || localOnly) {
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return;
+    }
 
     let isMounted = true;
     const client = supabase;
 
     async function loadSettings() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SUPABASE_TIMEOUT_MS);
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const { data, error } = await (client as any)
-          .from('store_settings')
-          .select('*')
-          .eq('id', 1)
-          .maybeSingle();
+        const { data, error } = await withTimeout<{
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          data: any;
+          error: unknown;
+        }>(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (client as any)
+            .from('store_settings')
+            .select('*')
+            .eq('id', 1)
+            .maybeSingle()
+            .abortSignal(controller.signal),
+          SUPABASE_TIMEOUT_MS
+        );
 
         if (!isMounted) return;
 
-        if (error) {
-          setErrorMsg(SETTINGS_COPY.loadError[lang]);
-        } else if (data) {
-          setIsAcceptingOrders(Boolean(data.is_accepting_orders));
-          setDeliveryFee(String(Math.round(Number(data.delivery_fee ?? 0))));
-          setPrinterWidth(data.printer_width === '58mm' ? '58mm' : '80mm');
-          setPrintKitchenCopy(Boolean(data.print_kitchen_copy));
+        if (!error && data) {
+          const nextSettings = {
+            id: 1,
+            is_accepting_orders: Boolean(data.is_accepting_orders),
+            delivery_fee: Math.round(Number(data.delivery_fee ?? 0)),
+            printer_width: (data.printer_width === '58mm'
+              ? '58mm'
+              : '80mm') as PrinterWidth,
+            print_kitchen_copy: Boolean(data.print_kitchen_copy),
+            stats_reset_at: data.stats_reset_at ?? null,
+          };
+          setIsAcceptingOrders(nextSettings.is_accepting_orders);
+          setDeliveryFee(String(nextSettings.delivery_fee));
+          setPrinterWidth(nextSettings.printer_width);
+          setPrintKitchenCopy(nextSettings.print_kitchen_copy);
+          updateOfflineStoreSettingsCache(nextSettings);
         }
       } catch {
-        if (isMounted) setErrorMsg(SETTINGS_COPY.loadError[lang]);
+        // Offline / timeout: silently continue with local disk settings.json
       } finally {
+        clearTimeout(timer);
         if (isMounted) setIsLoading(false);
       }
     }
@@ -301,7 +430,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
     return () => {
       isMounted = false;
     };
-  }, [lang]);
+  }, [lang, localOnly]);
 
   const showPrinterToast = (type: 'success' | 'error', message: string) => {
     setPrinterNotice({ type, message });
@@ -357,41 +486,80 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!supabase) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setErrorMsg(SETTINGS_COPY.offlineRequired[lang]);
+  const handleToggleLocalOnlyMode = () => {
+    const next = !localOnly;
+    setLocalOnly(next);
+    setLocalOnlyMode(next);
+    setLocalNotice({
+      type: 'success',
+      message: next
+        ? SETTINGS_COPY.localOnlyEnabledToast[lang]
+        : SETTINGS_COPY.localOnlyDisabledToast[lang],
+    });
+    setTimeout(() => setLocalNotice(null), 3500);
+  };
+
+  const handleSaveLocalPin = async () => {
+    const clean = pinDraft.trim();
+    if (!/^\d{4,6}$/.test(clean)) {
+      setLocalNotice({
+        type: 'error',
+        message: SETTINGS_COPY.pinValidationError[lang],
+      });
       return;
     }
+    await setLocalCashierPin(clean);
+    setPinConfigured(true);
+    setPinDraft('');
+    setLocalNotice({
+      type: 'success',
+      message: SETTINGS_COPY.pinSavedToast[lang],
+    });
+    setTimeout(() => setLocalNotice(null), 3500);
+  };
+
+  const handleClearLocalPin = async () => {
+    await setLocalCashierPin(null);
+    setPinConfigured(false);
+    setPinDraft('');
+    setLocalNotice({
+      type: 'success',
+      message: SETTINGS_COPY.pinClearedToast[lang],
+    });
+    setTimeout(() => setLocalNotice(null), 3500);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
 
     setIsSaving(true);
     setErrorMsg(null);
     setShowSavedToast(false);
 
     const parsedFee = Math.max(0, Math.round(Number(deliveryFee) || 0));
+    const patch = {
+      is_accepting_orders: isAcceptingOrders,
+      delivery_fee: parsedFee,
+      printer_width: printerWidth,
+      print_kitchen_copy: printKitchenCopy,
+    };
 
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any)
-        .from('store_settings')
-        .upsert(
-          {
-            id: 1,
-            is_accepting_orders: isAcceptingOrders,
-            delivery_fee: parsedFee,
-            printer_width: printerWidth,
-            print_kitchen_copy: printKitchenCopy,
-          },
-          { onConflict: 'id' }
-        );
+      // Local-first: save immediately to settings.json + menu.json
+      updateOfflineStoreSettingsCache(patch);
+      setDeliveryFee(String(parsedFee));
+      setShowSavedToast(true);
+      setTimeout(() => setShowSavedToast(false), 3000);
 
-      if (error) {
-        setErrorMsg(SETTINGS_COPY.saveError[lang]);
-      } else {
-        setDeliveryFee(String(parsedFee));
-        setShowSavedToast(true);
-        setTimeout(() => setShowSavedToast(false), 3000);
+      // Push to Supabase in background if cloud sync is enabled
+      if (supabase && !isLocalOnlyMode()) {
+        enqueueOfflineMutation({
+          type: 'store_settings_update',
+          patch,
+        });
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          void syncOfflineOrdersQueue({ force: true });
+        }
       }
     } catch {
       setErrorMsg(SETTINGS_COPY.saveError[lang]);
@@ -557,6 +725,115 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
           )}
         </button>
       </form>
+
+      {/* Local-Only Mode & Offline Resilience Card */}
+      <section className="rounded-2xl border border-[#EBEBE8] bg-white p-5 shadow-[0_1px_4px_rgba(17,17,17,0.03)] sm:p-6">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F7F7F5] text-[#111111]">
+            <HardDrive className="h-5 w-5" />
+          </div>
+          <div className="flex-1">
+            <h2 className="font-display text-base font-extrabold text-[#111111]">
+              {SETTINGS_COPY.localSectionTitle[lang]}
+            </h2>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-center justify-between gap-4 border-t border-[#EBEBE8] pt-4">
+          <div>
+            <p className="text-sm font-bold text-[#111111]">
+              {SETTINGS_COPY.localOnlyLabel[lang]}
+            </p>
+            <p className="mt-0.5 text-xs text-[#666663]">
+              {SETTINGS_COPY.localOnlyHint[lang]}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={localOnly}
+            onClick={handleToggleLocalOnlyMode}
+            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+              localOnly ? 'bg-[#111111]' : 'bg-[#EBEBE8]'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                localOnly
+                  ? 'translate-x-6 rtl:-translate-x-6'
+                  : 'translate-x-1 rtl:-translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+
+        {isElectron && (
+          <div className="mt-4 border-t border-[#EBEBE8] pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-bold text-[#111111]">
+                {SETTINGS_COPY.pinLabel[lang]}
+              </p>
+              {pinConfigured && (
+                <span className="rounded-full bg-[#16A34A]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#16A34A]">
+                  {SETTINGS_COPY.pinConfiguredBadge[lang]}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-xs text-[#666663]">
+              {SETTINGS_COPY.pinHint[lang]}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="relative max-w-[220px] flex-1">
+                <KeyRound className="pointer-events-none absolute top-1/2 start-3 h-3.5 w-3.5 -translate-y-1/2 text-[#666663]" />
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  dir="ltr"
+                  value={pinDraft}
+                  onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, ''))}
+                  placeholder={SETTINGS_COPY.pinPlaceholder[lang]}
+                  className="w-full rounded-xl border border-[#EBEBE8] bg-[#F7F7F5] py-2 ps-9 pe-3 text-xs font-bold tracking-widest text-[#111111] placeholder:tracking-normal placeholder:font-normal placeholder:text-[#666663] focus:border-[#111111] focus:bg-white focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSaveLocalPin()}
+                className="rounded-xl bg-[#111111] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#111111]/90"
+              >
+                {SETTINGS_COPY.pinSaveBtn[lang]}
+              </button>
+              {pinConfigured && (
+                <button
+                  type="button"
+                  onClick={() => void handleClearLocalPin()}
+                  className="rounded-xl border border-[#EBEBE8] bg-white px-3.5 py-2 text-xs font-bold text-[#D92323] transition-colors hover:border-[#D92323]/40"
+                >
+                  {SETTINGS_COPY.pinClearBtn[lang]}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {localNotice && (
+          <div
+            className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold ${
+              localNotice.type === 'success'
+                ? 'border-[#16A34A]/25 bg-[#F7F7F5] text-[#111111]'
+                : 'border-[#D92323]/30 bg-[#D92323]/5 text-[#D92323]'
+            }`}
+          >
+            {localNotice.type === 'success' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#D92323]" />
+            )}
+            <span>{localNotice.message}</span>
+          </div>
+        )}
+      </section>
 
       {/* Electron Desktop Printer Selector & Test Ticket Card */}
       <section className="rounded-2xl border border-[#EBEBE8] bg-white p-5 shadow-[0_1px_4px_rgba(17,17,17,0.03)] sm:p-6">

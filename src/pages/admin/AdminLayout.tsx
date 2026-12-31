@@ -12,6 +12,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { isElectronPos } from '../../lib/localPosStorage';
 import type { AdminLanguage, AdminTabId } from '../../types/admin';
 
 interface AdminLayoutProps {
@@ -23,6 +24,7 @@ interface AdminLayoutProps {
   userEmail?: string;
   onLogout: () => void;
   isOnline?: boolean;
+  isLocalOnly?: boolean;
   pendingSyncCount?: number;
   isSyncing?: boolean;
   syncedToastCount?: number | null;
@@ -72,6 +74,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   userEmail,
   onLogout,
   isOnline = true,
+  isLocalOnly = false,
   pendingSyncCount = 0,
   isSyncing = false,
   syncedToastCount = null,
@@ -257,7 +260,14 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Connectivity & Background Sync Pill */}
-            {!isOnline ? (
+            {isLocalOnly ? (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#111111]/15 bg-[#111111] px-3 py-1.5 text-[11px] font-bold text-white">
+                <span className="h-2 w-2 rounded-full bg-white" />
+                <span>
+                  {lang === 'fr' ? 'Mode local uniquement' : 'الوضع المحلي فقط'}
+                </span>
+              </div>
+            ) : !isOnline ? (
               <div className="inline-flex items-center gap-2 rounded-full border border-[#D92323]/25 bg-[#D92323]/10 px-3 py-1.5 text-[11px] font-bold text-[#D92323]">
                 <WifiOff className="h-3.5 w-3.5 shrink-0" />
                 <span>
@@ -303,12 +313,23 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               </div>
             )}
 
-            <a
-              href="/"
-              className="rounded-full border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-1.5 text-xs font-bold text-[#111111] transition-colors hover:border-[#111111]/30"
-            >
-              {lang === 'fr' ? 'Menu client' : 'قائمة الزبائن'}
-            </a>
+            {isElectronPos() ? (
+              <a
+                href="https://gracias-virid.vercel.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-full border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-1.5 text-xs font-bold text-[#111111] transition-colors hover:border-[#111111]/30"
+              >
+                {lang === 'fr' ? 'Menu client' : 'قائمة الزبائن'}
+              </a>
+            ) : (
+              <a
+                href="/"
+                className="rounded-full border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-1.5 text-xs font-bold text-[#111111] transition-colors hover:border-[#111111]/30"
+              >
+                {lang === 'fr' ? 'Menu client' : 'قائمة الزبائن'}
+              </a>
+            )}
           </div>
         </header>
 

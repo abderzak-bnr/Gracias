@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SUPABASE_TIMEOUT_MS, withTimeout } from '../lib/localPosStorage';
 import {
-  loadOfflineMenuCache,
+  LOCAL_ORDERS_EVENT,
+  LOCAL_SETTINGS_EVENT,
+  POS_STORAGE_HYDRATED_EVENT,
+  enqueueOfflineMutation,
+  isLocalOnlyMode,
+  loadLocalOrders,
+  loadLocalPosSettings,
+  mergeCloudOrdersIntoLocal,
+  updateLocalOrderPatch,
   updateOfflineStoreSettingsCache,
+  upsertLocalOrder,
 } from '../lib/offlinePOS';
+import { syncOfflineOrdersQueue } from '../lib/offlineSync';
 import { supabase } from '../lib/supabase';
 import { printOrderTickets } from '../lib/thermalPrinter';
 import type {
@@ -57,32 +68,58 @@ function playChimeTone(ctx: AudioContext) {
 }
 
 export function useAdminOrders() {
-  const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [storeSettings, setStoreSettings] = useState<AdminStoreSettings>(() => {
-    const cached = loadOfflineMenuCache()?.storeSettings;
-    return (
-      cached ?? {
-        id: 1,
-        delivery_fee: 0,
-        is_accepting_orders: true,
-        printer_width: '80mm',
-        print_kitchen_copy: false,
-      }
-    );
+  const [orders, setOrders] = useState<AdminOrder[]>(() => loadLocalOrders());
+  const [storeSettings, setStoreSettings] = useState<AdminStoreSettings>(
+    () => loadLocalPosSettings().storeSettings
+  );
+  const [localOnly, setLocalOnly] = useState<boolean>(() => isLocalOnlyMode());
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    if (!supabase || isLocalOnlyMode()) return false;
+    return loadLocalOrders().length === 0;
   });
-  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(supabase));
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(
     loadInitialSoundEnabled
   );
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const soundEnabledRef = useRef<boolean>(isSoundEnabled);
-  const seenOrderIdsRef = useRef<Set<string>>(new Set());
-  const hasSeededOrdersRef = useRef<boolean>(false);
+  const seenOrderIdsRef = useRef<Set<string>>(
+    new Set(loadLocalOrders().map((o) => o.id))
+  );
+  const hasSeededOrdersRef = useRef<boolean>(loadLocalOrders().length > 0);
 
   useEffect(() => {
     soundEnabledRef.current = isSoundEnabled;
   }, [isSoundEnabled]);
+
+  // Keep local state in sync with disk hydration, POS orders, and settings changes
+  useEffect(() => {
+    const syncLocalOrders = () => {
+      const local = loadLocalOrders();
+      for (const ord of local) {
+        seenOrderIdsRef.current.add(ord.id);
+      }
+      setOrders(local);
+    };
+    const syncLocalSettings = () => {
+      const s = loadLocalPosSettings();
+      setStoreSettings(s.storeSettings);
+      setLocalOnly(s.localOnlyMode);
+    };
+    const handleHydrated = () => {
+      syncLocalOrders();
+      syncLocalSettings();
+    };
+
+    window.addEventListener(LOCAL_ORDERS_EVENT, syncLocalOrders);
+    window.addEventListener(LOCAL_SETTINGS_EVENT, syncLocalSettings);
+    window.addEventListener(POS_STORAGE_HYDRATED_EVENT, handleHydrated);
+    return () => {
+      window.removeEventListener(LOCAL_ORDERS_EVENT, syncLocalOrders);
+      window.removeEventListener(LOCAL_SETTINGS_EVENT, syncLocalSettings);
+      window.removeEventListener(POS_STORAGE_HYDRATED_EVENT, handleHydrated);
+    };
+  }, []);
 
   const ensureAudioContext = useCallback((): AudioContext | null => {
     if (typeof window === 'undefined') return null;
@@ -156,24 +193,37 @@ export function useAdminOrders() {
   }, [ensureAudioContext]);
 
   const fetchOrdersSnapshot = useCallback(async () => {
-    if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    if (
+      !supabase ||
+      isLocalOnlyMode() ||
+      (typeof navigator !== 'undefined' && !navigator.onLine)
+    ) {
       return;
     }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SUPABASE_TIMEOUT_MS);
+
     try {
-      const [ordersRes, settingsRes] = await Promise.all([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (supabase as any)
-          .from('orders')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(100),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (supabase as any)
-          .from('store_settings')
-          .select('*')
-          .eq('id', 1)
-          .maybeSingle(),
-      ]);
+      const [ordersRes, settingsRes] = await withTimeout(
+        Promise.all([
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (supabase as any)
+            .from('orders')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(100)
+            .abortSignal(controller.signal),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (supabase as any)
+            .from('store_settings')
+            .select('*')
+            .eq('id', 1)
+            .maybeSingle()
+            .abortSignal(controller.signal),
+        ]),
+        SUPABASE_TIMEOUT_MS
+      );
 
       if (!ordersRes.error && Array.isArray(ordersRes.data)) {
         const fetched = ordersRes.data as AdminOrder[];
@@ -181,7 +231,8 @@ export function useAdminOrders() {
           seenOrderIdsRef.current.add(ord.id);
         }
         hasSeededOrdersRef.current = true;
-        setOrders(fetched);
+        const merged = mergeCloudOrdersIntoLocal(fetched);
+        setOrders(merged);
       }
       if (!settingsRes.error && settingsRes.data) {
         const nextSettings: AdminStoreSettings = {
@@ -197,12 +248,16 @@ export function useAdminOrders() {
         updateOfflineStoreSettingsCache(nextSettings);
       }
     } catch {
-      // Offline / network error: preserve existing state and cached settings
+      // Offline / timeout / unreachable: preserve existing local orders & settings silently
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || localOnly) {
+      return;
+    }
     const client = supabase;
     let isMounted = true;
 
@@ -222,9 +277,11 @@ export function useAdminOrders() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'orders' },
         (payload) => {
+          if (isLocalOnlyMode()) return;
           const next = payload.new as AdminOrder;
           if (!next || !next.id) return;
-          setOrders((prev) => [next, ...prev.filter((o) => o.id !== next.id)]);
+          const updated = upsertLocalOrder(next);
+          setOrders(updated);
           if (!hasSeededOrdersRef.current) {
             seenOrderIdsRef.current.add(next.id);
             return;
@@ -241,14 +298,18 @@ export function useAdminOrders() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'orders' },
         (payload) => {
+          if (isLocalOnlyMode()) return;
           const next = payload.new as AdminOrder;
-          setOrders((prev) => prev.map((o) => (o.id === next.id ? next : o)));
+          if (!next || !next.id) return;
+          updateLocalOrderPatch(next.id, next);
+          setOrders(loadLocalOrders());
         }
       )
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'store_settings' },
         (payload) => {
+          if (isLocalOnlyMode()) return;
           const next = payload.new as Partial<AdminStoreSettings>;
           setStoreSettings((prev) => {
             const updated: AdminStoreSettings = {
@@ -283,7 +344,7 @@ export function useAdminOrders() {
       isMounted = false;
       client.removeChannel(channel);
     };
-  }, [fetchOrdersSnapshot, triggerChimeForNewOrders]);
+  }, [fetchOrdersSnapshot, triggerChimeForNewOrders, localOnly]);
 
   const pendingCount = useMemo(
     () => orders.filter((o) => o.status === 'pending').length,
@@ -296,19 +357,68 @@ export function useAdminOrders() {
       status: AdminOrderStatus,
       extra?: { rejection_reason?: string; printed_at?: string }
     ) => {
-      if (!supabase) return;
       const patch = { status, ...extra };
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any)
-        .from('orders')
-        .update(patch)
-        .eq('id', orderId);
+      // Local-first: update UI & orders.json immediately
+      updateLocalOrderPatch(orderId, patch);
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o))
+      );
 
-      if (!error) {
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o))
+      if (
+        !supabase ||
+        isLocalOnlyMode() ||
+        orderId.startsWith('tx-') ||
+        orderId.startsWith('local-')
+      ) {
+        return;
+      }
+
+      // Non-blocking background cloud update with 3s timeout -> queue on failure
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        enqueueOfflineMutation({
+          type: 'order_status',
+          orderId,
+          status,
+          rejection_reason: extra?.rejection_reason,
+          printed_at: extra?.printed_at,
+        });
+        return;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SUPABASE_TIMEOUT_MS);
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { error } = await withTimeout<{ error: unknown }>(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (supabase as any)
+            .from('orders')
+            .update(patch)
+            .eq('id', orderId)
+            .abortSignal(controller.signal),
+          SUPABASE_TIMEOUT_MS
         );
+        if (error) {
+          enqueueOfflineMutation({
+            type: 'order_status',
+            orderId,
+            status,
+            rejection_reason: extra?.rejection_reason,
+            printed_at: extra?.printed_at,
+          });
+        }
+      } catch {
+        enqueueOfflineMutation({
+          type: 'order_status',
+          orderId,
+          status,
+          rejection_reason: extra?.rejection_reason,
+          printed_at: extra?.printed_at,
+        });
+        void syncOfflineOrdersQueue({ force: false });
+      } finally {
+        clearTimeout(timer);
       }
     },
     []
@@ -323,7 +433,8 @@ export function useAdminOrders() {
         status: 'accepted',
         printed_at: printedAt,
       };
-      await updateOrderStatus(order.id, 'accepted', { printed_at: printedAt });
+      // Instant local update + non-blocking cloud sync + immediate print
+      void updateOrderStatus(order.id, 'accepted', { printed_at: printedAt });
       await printOrderTickets(orderSnapshot, storeSettings);
     },
     [updateOrderStatus, storeSettings]

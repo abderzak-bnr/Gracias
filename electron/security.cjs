@@ -1,8 +1,19 @@
 'use strict';
 
+const path = require('node:path');
+const { fileURLToPath } = require('node:url');
+
 const ALLOWED_PAPER_WIDTHS = new Set(['58mm', '80mm']);
+const ALLOWED_STORAGE_KEYS = new Set([
+  'orders.json',
+  'menu.json',
+  'sync-queue.json',
+  'counters.json',
+  'settings.json',
+]);
 const MAX_PRINTER_NAME_LENGTH = 200;
 const MAX_RECEIPT_HTML_BYTES = 262144; // 256 KB
+const MAX_STORAGE_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
 function hasControlChars(str) {
   for (let i = 0; i < str.length; i += 1) {
     const code = str.charCodeAt(i);
@@ -57,12 +68,24 @@ function getSafeDevOrigin(devUrl, isPackaged) {
   }
 }
 
-function isAllowedInAppUrl(targetUrl, devUrl, isPackaged) {
+function isAllowedInAppUrl(targetUrl, devUrl, isPackaged, distIndexPath) {
   if (typeof targetUrl !== 'string' || !targetUrl) return false;
   try {
     const parsed = new URL(targetUrl);
     if (parsed.protocol === 'gracias:') {
       return parsed.hostname === 'pos';
+    }
+    if (parsed.protocol === 'file:' && typeof distIndexPath === 'string' && distIndexPath) {
+      try {
+        const requestedFile = path.resolve(fileURLToPath(parsed));
+        const allowedFile = path.resolve(distIndexPath);
+        if (process.platform === 'win32') {
+          return requestedFile.toLowerCase() === allowedFile.toLowerCase();
+        }
+        return requestedFile === allowedFile;
+      } catch {
+        return false;
+      }
     }
     const devOrigin = getSafeDevOrigin(devUrl, isPackaged);
     if (devOrigin) {
@@ -95,7 +118,7 @@ function isTrustedExternalUrl(rawUrl) {
   }
 }
 
-function isAuthorizedIpcEvent(event, mainWindow, devUrl, isPackaged) {
+function isAuthorizedIpcEvent(event, mainWindow, devUrl, isPackaged, distIndexPath) {
   if (!event || !mainWindow || mainWindow.isDestroyed()) return false;
   if (event.sender !== mainWindow.webContents) return false;
 
@@ -105,7 +128,43 @@ function isAuthorizedIpcEvent(event, mainWindow, devUrl, isPackaged) {
       : '') ||
     (typeof event.sender.getURL === 'function' ? event.sender.getURL() : '');
 
-  return isAllowedInAppUrl(frameUrl, devUrl, isPackaged);
+  return isAllowedInAppUrl(frameUrl, devUrl, isPackaged, distIndexPath);
+}
+
+function validateStorageKey(key) {
+  if (typeof key !== 'string' || !ALLOWED_STORAGE_KEYS.has(key)) {
+    return { ok: false, error: 'Disallowed storage key' };
+  }
+  return { ok: true, value: key };
+}
+
+function validateStorageWritePayload(key, data) {
+  const keyCheck = validateStorageKey(key);
+  if (!keyCheck.ok) {
+    return keyCheck;
+  }
+  if (data === undefined) {
+    return { ok: false, error: 'Storage payload cannot be undefined' };
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(data);
+  } catch {
+    return { ok: false, error: 'Storage payload is not JSON-serializable' };
+  }
+  if (typeof serialized !== 'string') {
+    return { ok: false, error: 'Storage payload is not JSON-serializable' };
+  }
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_STORAGE_FILE_BYTES) {
+    return { ok: false, error: 'Storage payload exceeds size limit' };
+  }
+  return {
+    ok: true,
+    value: {
+      key: keyCheck.value,
+      serialized,
+    },
+  };
 }
 
 function validatePaperWidth(paperWidth) {
@@ -210,12 +269,15 @@ function validatePrintThermalPayload(payload) {
 }
 
 module.exports = {
+  ALLOWED_STORAGE_KEYS,
   getSafeDevOrigin,
   isAllowedInAppUrl,
   isTrustedExternalUrl,
   isAuthorizedIpcEvent,
   validatePaperWidth,
   validateSaveConfigPayload,
+  validateStorageKey,
+  validateStorageWritePayload,
   sanitizeAndValidateReceiptHtml,
   validatePrintThermalPayload,
 };

@@ -4,6 +4,7 @@ import { defineConfig } from 'vite';
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: process.env.VITE_APP_MODE === 'pos' ? './' : '/',
   plugins: [react(), tailwindcss()],
   build: {
     sourcemap: false,

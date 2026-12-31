@@ -16,6 +16,8 @@ const {
   validatePaperWidth,
   validatePrintThermalPayload,
   validateSaveConfigPayload,
+  validateStorageKey,
+  validateStorageWritePayload,
 } = require('./security.cjs');
 
 // Disable remote debugging / Node-mode inspection in packaged production builds
@@ -60,6 +62,7 @@ const MIME_TYPES = {
 };
 
 const DIST_DIR = path.resolve(__dirname, '../dist');
+const DIST_INDEX_PATH = path.join(DIST_DIR, 'index.html');
 const CONFIG_DEFAULT = {
   printerName: '',
   usePrinterDefaultPageSize: false,
@@ -80,6 +83,86 @@ const ELECTRON_CSP = [
 
 let mainWindow = null;
 let printQueue = Promise.resolve();
+const storageWriteQueues = new Map();
+
+function getPosDataDir() {
+  return path.join(app.getPath('userData'), 'pos-data');
+}
+
+function enqueueStorageWrite(key, taskFn) {
+  const prev = storageWriteQueues.get(key) || Promise.resolve();
+  const next = prev.then(taskFn, taskFn);
+  storageWriteQueues.set(
+    key,
+    next.catch(() => {})
+  );
+  return next;
+}
+
+async function readPosDataFile(key) {
+  const dataDir = getPosDataDir();
+  const targetPath = path.resolve(dataDir, key);
+  if (!targetPath.startsWith(dataDir + path.sep)) {
+    throw new Error('Invalid storage path');
+  }
+  try {
+    const raw = await fs.promises.readFile(targetPath, 'utf8');
+    return JSON.parse(raw);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return null;
+    }
+    // Preserve corrupted file once for recovery diagnostics rather than crashing POS
+    try {
+      const backupPath = `${targetPath}.corrupt-${Date.now()}`;
+      await fs.promises.rename(targetPath, backupPath);
+    } catch {
+      // Ignore backup rename failure
+    }
+    return null;
+  }
+}
+
+async function atomicRenameWithRetry(tmpPath, targetPath) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      await fs.promises.rename(tmpPath, targetPath);
+      return;
+    } catch (err) {
+      const code = err && err.code;
+      if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < 3) {
+        await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+async function writePosDataFile(key, serializedJson) {
+  return enqueueStorageWrite(key, async () => {
+    const dataDir = getPosDataDir();
+    await fs.promises.mkdir(dataDir, { recursive: true });
+    const targetPath = path.resolve(dataDir, key);
+    if (!targetPath.startsWith(dataDir + path.sep)) {
+      throw new Error('Invalid storage path');
+    }
+    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.${Math.random()
+      .toString(36)
+      .slice(2, 6)}.tmp`;
+    try {
+      await fs.promises.writeFile(tmpPath, serializedJson, 'utf8');
+      await atomicRenameWithRetry(tmpPath, targetPath);
+      return { ok: true };
+    } catch (err) {
+      await fs.promises.unlink(tmpPath).catch(() => {});
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Disk write failed',
+      };
+    }
+  });
+}
 
 function getConfigPath() {
   return path.join(app.getPath('userData'), 'pos-config.json');
@@ -441,11 +524,38 @@ function createMainWindow() {
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!isAllowedInAppUrl(url, process.env.ELECTRON_DEV_URL, app.isPackaged)) {
+    if (
+      !isAllowedInAppUrl(
+        url,
+        process.env.ELECTRON_DEV_URL,
+        app.isPackaged,
+        DIST_INDEX_PATH
+      )
+    ) {
       event.preventDefault();
       handleExternalNavigation(url);
     }
   });
+
+  let usedFileFallback = false;
+  const loadBundledFallback = async () => {
+    if (!mainWindow || mainWindow.isDestroyed() || usedFileFallback) return;
+    usedFileFallback = true;
+    try {
+      await mainWindow.loadFile(DIST_INDEX_PATH, { hash: '/admin' });
+    } catch {
+      // Nothing further to load
+    }
+  };
+
+  mainWindow.webContents.on(
+    'did-fail-load',
+    (_event, errorCode, _errorDescription, _validatedURL, isMainFrame) => {
+      // Ignore ERR_ABORTED (-3) from intentional redirects
+      if (!isMainFrame || errorCode === -3) return;
+      void loadBundledFallback();
+    }
+  );
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -456,9 +566,15 @@ function createMainWindow() {
     app.isPackaged
   );
   if (safeDevOrigin) {
-    void mainWindow.loadURL(`${safeDevOrigin}/#/admin`);
+    void mainWindow.loadURL(`${safeDevOrigin}/#/admin`).catch(() => {
+      void mainWindow
+        ?.loadURL('gracias://pos/index.html#/admin')
+        .catch(() => loadBundledFallback());
+    });
   } else {
-    void mainWindow.loadURL('gracias://pos/index.html#/admin');
+    void mainWindow
+      .loadURL('gracias://pos/index.html#/admin')
+      .catch(() => loadBundledFallback());
   }
 }
 
@@ -468,7 +584,8 @@ function assertAuthorizedSender(event) {
       event,
       mainWindow,
       process.env.ELECTRON_DEV_URL,
-      app.isPackaged
+      app.isPackaged,
+      DIST_INDEX_PATH
     )
   ) {
     throw new Error('Unauthorized IPC sender');
@@ -540,6 +657,24 @@ function registerIpcHandlers() {
     return enqueuePrintJob(() =>
       printSingleTicketHtml(testHtml, widthCheck.value, config)
     );
+  });
+
+  ipcMain.handle('storage:read', async (event, key) => {
+    assertAuthorizedSender(event);
+    const keyCheck = validateStorageKey(key);
+    if (!keyCheck.ok) {
+      throw new Error(keyCheck.error);
+    }
+    return readPosDataFile(keyCheck.value);
+  });
+
+  ipcMain.handle('storage:write', async (event, key, data) => {
+    assertAuthorizedSender(event);
+    const check = validateStorageWritePayload(key, data);
+    if (!check.ok) {
+      return { ok: false, error: check.error };
+    }
+    return writePosDataFile(check.value.key, check.value.serialized);
   });
 }
 

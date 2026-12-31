@@ -629,8 +629,11 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   {order.status !== 'pending' && (
                     <button
                       type="button"
-                      onClick={() => void onReprintOrder(order)}
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[#EBEBE8] bg-white px-4 py-2.5 text-xs font-bold text-[#111111] transition-colors hover:border-[#111111]/30"
+                      disabled={busyOrderId === order.id}
+                      onClick={() =>
+                        void handleAction(order.id, () => onReprintOrder(order))
+                      }
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[#EBEBE8] bg-white px-4 py-2.5 text-xs font-bold text-[#111111] transition-colors hover:border-[#111111]/30 disabled:opacity-60"
                     >
                       <Printer className="h-3.5 w-3.5" />
                       <span>{ORDERS_COPY.reprint[lang]}</span>

@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  LOCAL_SETTINGS_EVENT,
   OFFLINE_ORDERS_QUEUE_KEY,
   OFFLINE_QUEUE_EVENT,
+  POS_STORAGE_HYDRATED_EVENT,
+  getTotalPendingSyncCount,
+  isLocalOnlyMode,
   loadOfflineOrdersQueue,
   type OfflineQueuedOrder,
 } from '../lib/offlinePOS';
 import {
   OFFLINE_SYNC_STATE_EVENT,
   getIsSyncingOfflineOrders,
+  getNextSyncDelayMs,
+  resetSyncBackoff,
   syncOfflineOrdersQueue,
 } from '../lib/offlineSync';
 
@@ -19,8 +25,12 @@ export function useOfflineSync(options?: UseOfflineSyncOptions) {
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [localOnly, setLocalOnly] = useState<boolean>(() => isLocalOnlyMode());
   const [queue, setQueue] = useState<OfflineQueuedOrder[]>(() =>
     loadOfflineOrdersQueue()
+  );
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(() =>
+    getTotalPendingSyncCount()
   );
   const [isSyncing, setIsSyncing] = useState<boolean>(() =>
     getIsSyncingOfflineOrders()
@@ -34,11 +44,25 @@ export function useOfflineSync(options?: UseOfflineSyncOptions) {
 
   const refreshQueue = useCallback(() => {
     setQueue(loadOfflineOrdersQueue());
+    setPendingSyncCount(getTotalPendingSyncCount());
   }, []);
 
-  const triggerSync = useCallback(async () => {
-    const res = await syncOfflineOrdersQueue();
+  const triggerSync = useCallback(async (force = false) => {
+    if (isLocalOnlyMode()) {
+      setQueue(loadOfflineOrdersQueue());
+      setPendingSyncCount(getTotalPendingSyncCount());
+      return {
+        syncedCount: 0,
+        remainingCount: getTotalPendingSyncCount(),
+        lastError: null,
+      };
+    }
+    if (force) {
+      resetSyncBackoff();
+    }
+    const res = await syncOfflineOrdersQueue({ force });
     setQueue(loadOfflineOrdersQueue());
+    setPendingSyncCount(getTotalPendingSyncCount());
     if (res.syncedCount > 0) {
       onSyncedRef.current?.(res.syncedCount);
       if (res.remainingCount === 0) {
@@ -52,17 +76,29 @@ export function useOfflineSync(options?: UseOfflineSyncOptions) {
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      void triggerSync();
+      if (!isLocalOnlyMode()) {
+        resetSyncBackoff();
+        void triggerSync(true);
+      }
     };
     const handleOffline = () => {
       setIsOnline(false);
     };
     const handleQueueChange = () => {
       setQueue(loadOfflineOrdersQueue());
+      setPendingSyncCount(getTotalPendingSyncCount());
+    };
+    const handleSettingsChange = () => {
+      const nextLocalOnly = isLocalOnlyMode();
+      setLocalOnly(nextLocalOnly);
+      if (!nextLocalOnly && navigator.onLine) {
+        resetSyncBackoff();
+        void triggerSync(true);
+      }
     };
     const handleStorage = (e: StorageEvent) => {
       if (e.key === OFFLINE_ORDERS_QUEUE_KEY) {
-        setQueue(loadOfflineOrdersQueue());
+        handleQueueChange();
       }
     };
     const handleSyncState = (e: Event) => {
@@ -73,6 +109,8 @@ export function useOfflineSync(options?: UseOfflineSyncOptions) {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener(OFFLINE_QUEUE_EVENT, handleQueueChange);
+    window.addEventListener(POS_STORAGE_HYDRATED_EVENT, handleQueueChange);
+    window.addEventListener(LOCAL_SETTINGS_EVENT, handleSettingsChange);
     window.addEventListener('storage', handleStorage);
     window.addEventListener(OFFLINE_SYNC_STATE_EVENT, handleSyncState);
 
@@ -80,41 +118,48 @@ export function useOfflineSync(options?: UseOfflineSyncOptions) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener(OFFLINE_QUEUE_EVENT, handleQueueChange);
+      window.removeEventListener(POS_STORAGE_HYDRATED_EVENT, handleQueueChange);
+      window.removeEventListener(LOCAL_SETTINGS_EVENT, handleSettingsChange);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener(OFFLINE_SYNC_STATE_EVENT, handleSyncState);
     };
   }, [triggerSync]);
 
-  // Trigger sync on mount if online and queue has items
+  // Bounded backoff retry scheduler when online, not local-only, and pending items exist
   useEffect(() => {
-    if (!isOnline || queue.length === 0) return;
-    const timer = setTimeout(() => {
-      void triggerSync();
-    }, 0);
-    return () => clearTimeout(timer);
-    // Run once on mount when initial queue/online state warrants it
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (localOnly || !isOnline || pendingSyncCount === 0) return;
 
-  // Periodic sync every 25s ONLY when queue has unsynced items and online
-  useEffect(() => {
-    if (!isOnline || queue.length === 0) return;
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
 
-    const interval = setInterval(() => {
-      void triggerSync();
-    }, 25000);
+    const scheduleNext = () => {
+      const delay = getNextSyncDelayMs();
+      timerId = setTimeout(async () => {
+        if (cancelled || isLocalOnlyMode()) return;
+        await triggerSync(false);
+        if (!cancelled && getTotalPendingSyncCount() > 0 && !isLocalOnlyMode()) {
+          scheduleNext();
+        }
+      }, delay);
+    };
 
-    return () => clearInterval(interval);
-  }, [isOnline, queue.length, triggerSync]);
+    scheduleNext();
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) clearTimeout(timerId);
+    };
+  }, [localOnly, isOnline, pendingSyncCount, triggerSync]);
 
   return {
     isOnline,
+    isLocalOnly: localOnly,
     queue,
-    pendingSyncCount: queue.length,
+    pendingSyncCount,
     isSyncing,
     syncedToastCount,
     dismissSyncedToast: () => setSyncedToastCount(null),
     refreshQueue,
-    triggerSync,
+    triggerSync: () => triggerSync(true),
   };
 }

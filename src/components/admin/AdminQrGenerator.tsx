@@ -34,6 +34,7 @@ function getInitialBaseUrl(): string {
   const { protocol, host, origin } = window.location;
   if (
     protocol === 'gracias:' ||
+    protocol === 'file:' ||
     host.includes('localhost') ||
     host.includes('127.0.0.1')
   ) {
