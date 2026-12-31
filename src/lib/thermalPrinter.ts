@@ -1,3 +1,4 @@
+import { RECEIPT_LOGO_DATA_URL } from '../assets/receiptLogo';
 import type {
   AdminOrder,
   AdminStoreSettings,
@@ -67,8 +68,19 @@ export function getReceiptSourceLabel(source: string): string {
 }
 
 function getThermalBaseCss(paperWidth: PrinterWidth): string {
-  const safeWidth = paperWidth === '58mm' ? '48mm' : '72mm';
-  const fontSize = paperWidth === '58mm' ? '11px' : '12px';
+  const is58 = paperWidth === '58mm';
+  const safeWidth = is58 ? '48mm' : '72mm';
+  const baseFontSize = is58 ? '12px' : '14px';
+  const logoWidth = is58 ? '84px' : '118px';
+  const brandSize = is58 ? '18px' : '20px';
+  const storeInfoSize = is58 ? '11.5px' : '13px';
+  const metaSize = is58 ? '12px' : '13.5px';
+  const orderNumSize = is58 ? '21px' : '24px';
+  const itemSize = is58 ? '12.5px' : '14.5px';
+  const noteSize = is58 ? '11.5px' : '13px';
+  const totalSize = is58 ? '16px' : '18px';
+  const kitchenItemSize = is58 ? '14px' : '16px';
+  const footerSize = is58 ? '12px' : '13.5px';
 
   return `
     @page {
@@ -79,6 +91,7 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
+      color: #000000;
     }
     html, body {
       width: ${safeWidth};
@@ -86,42 +99,59 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
       color: #000000;
       direction: ltr;
       font-family: 'Courier New', 'Consolas', 'Arial', monospace;
-      font-size: ${fontSize};
+      font-size: ${baseFontSize};
+      font-weight: 600;
       line-height: 1.35;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
     .ticket {
       width: ${safeWidth};
-      padding: 4mm 1mm 6mm;
+      padding: 3.5mm 1mm 6mm;
       background: #FFFFFF;
       color: #000000;
       direction: ltr;
       text-align: left;
     }
+    .logo-wrap {
+      text-align: center;
+      margin-bottom: 5px;
+    }
+    .receipt-logo {
+      display: block;
+      margin: 0 auto;
+      width: ${logoWidth};
+      height: auto;
+      object-fit: contain;
+      filter: grayscale(100%) contrast(200%);
+      -webkit-filter: grayscale(100%) contrast(200%);
+    }
     .center { text-align: center; }
     .bold { font-weight: 800; }
     .brand {
-      font-size: 18px;
+      font-size: ${brandSize};
       font-weight: 900;
       letter-spacing: 2px;
       text-align: center;
+      color: #000000;
     }
     .store-info {
       text-align: center;
-      font-size: 10px;
-      font-weight: 700;
+      font-size: ${storeInfoSize};
+      font-weight: 600;
+      color: #000000;
       margin-top: 2px;
     }
     .order-num {
-      font-size: 24px;
+      font-size: ${orderNumSize};
       font-weight: 900;
       text-align: center;
-      margin: 4px 0;
+      color: #000000;
+      margin: 5px 0;
       letter-spacing: 1px;
     }
     .divider {
-      border-top: 1px dashed #000000;
+      border-top: 1.5px dashed #000000;
       margin: 6px 0;
     }
     .divider-solid {
@@ -129,60 +159,81 @@ function getThermalBaseCss(paperWidth: PrinterWidth): string {
       margin: 6px 0;
     }
     .meta {
-      font-size: 11px;
-      font-weight: 700;
+      font-size: ${metaSize};
+      font-weight: 600;
+      color: #000000;
+      overflow-wrap: break-word;
+      word-break: break-word;
     }
     .status-rejected {
       border: 1.5px solid #000000;
       padding: 4px 6px;
       margin: 6px 0;
-      font-size: 11px;
+      font-size: ${metaSize};
       font-weight: 800;
+      color: #000000;
     }
     .row {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
       gap: 6px;
-      margin: 4px 0;
+      margin: 5px 0;
+      font-size: ${itemSize};
+      font-weight: 700;
+      color: #000000;
     }
     .item-name {
       flex: 1;
+      min-width: 0;
       font-weight: 700;
+      color: #000000;
+      overflow-wrap: break-word;
+      word-break: break-word;
     }
     .item-price {
       white-space: nowrap;
-      font-weight: 800;
+      flex-shrink: 0;
+      font-weight: 700;
+      color: #000000;
     }
     .item-note {
       margin-top: 2px;
       padding-left: 8px;
-      font-size: 10px;
-      font-weight: 700;
+      font-size: ${noteSize};
+      font-weight: 600;
+      color: #000000;
+      overflow-wrap: break-word;
     }
     .total-row {
       display: flex;
       justify-content: space-between;
-      font-size: 15px;
-      font-weight: 900;
-      margin: 6px 0;
+      align-items: baseline;
+      font-size: ${totalSize};
+      font-weight: 800;
+      color: #000000;
+      margin: 7px 0;
     }
     .kitchen-item {
-      font-size: 15px;
+      font-size: ${kitchenItemSize};
       font-weight: 900;
+      color: #000000;
       margin: 8px 0;
       line-height: 1.3;
+      overflow-wrap: break-word;
     }
     .kitchen-note {
       margin-top: 2px;
       padding-left: 10px;
-      font-size: 12px;
+      font-size: ${metaSize};
       font-weight: 700;
+      color: #000000;
     }
     .footer {
       text-align: center;
-      font-size: 11px;
+      font-size: ${footerSize};
       font-weight: 700;
+      color: #000000;
       margin-top: 8px;
     }
     .page-break {
@@ -252,6 +303,9 @@ export function buildCustomerReceiptBodyHtml(order: AdminOrder): string {
 
   return `
     <div class="ticket" dir="ltr" lang="fr">
+      <div class="logo-wrap">
+        <img class="receipt-logo" src="${RECEIPT_LOGO_DATA_URL}" alt="Gracias" />
+      </div>
       <div class="brand">GRACIAS</div>
       <div class="store-info">Takbou / Medea · Tél : 0560 68 74 62</div>
       <div class="center meta" style="margin-top: 2px;">Reçu Client · ${escapeHtml(getReceiptSourceLabel(order.source))}</div>
@@ -327,7 +381,7 @@ export function buildThermalDocumentHtml(
 <html lang="fr" dir="ltr">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; script-src 'none'; frame-src 'none';" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'; frame-src 'none';" />
     <title>${escapeHtml(order.order_number)}</title>
     <style>${getThermalBaseCss(paperWidth)}</style>
   </head>
@@ -353,6 +407,14 @@ function buildCustomerReceiptDom(order: AdminOrder): HTMLElement {
   const ticket = createEl('div', 'ticket');
   ticket.setAttribute('dir', 'ltr');
   ticket.setAttribute('lang', 'fr');
+
+  const logoWrap = createEl('div', 'logo-wrap');
+  const logoImg = document.createElement('img');
+  logoImg.className = 'receipt-logo';
+  logoImg.src = RECEIPT_LOGO_DATA_URL;
+  logoImg.alt = 'Gracias';
+  logoWrap.appendChild(logoImg);
+  ticket.appendChild(logoWrap);
 
   ticket.appendChild(createEl('div', 'brand', 'GRACIAS'));
   ticket.appendChild(
@@ -511,7 +573,7 @@ export async function printOrderTickets(
   if (bridge?.printThermal) {
     const css = getThermalBaseCss(paperWidth);
     const wrap = (body: string) =>
-      `<!doctype html><html lang="fr" dir="ltr"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; script-src 'none'; frame-src 'none';"><style>${css}</style></head><body dir="ltr">${body}</body></html>`;
+      `<!doctype html><html lang="fr" dir="ltr"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'; frame-src 'none';"><style>${css}</style></head><body dir="ltr">${body}</body></html>`;
 
     const res = await bridge.printThermal({
       html: fullHtml,
@@ -565,6 +627,24 @@ export async function printOrderTickets(
   };
 
   window.addEventListener('afterprint', cleanup, { once: true });
+
+  // Wait for embedded logo image to finish decoding before opening print dialog
+  const imgs = Array.from(printRoot.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map((img) => {
+      if (img.complete && img.naturalWidth > 0) {
+        return typeof img.decode === 'function'
+          ? img.decode().catch(() => {})
+          : Promise.resolve();
+      }
+      return new Promise<void>((resolve) => {
+        const done = () => resolve();
+        img.addEventListener('load', done, { once: true });
+        img.addEventListener('error', done, { once: true });
+        setTimeout(done, 1500);
+      });
+    })
+  );
 
   await new Promise<void>((resolve) => {
     requestAnimationFrame(() => {

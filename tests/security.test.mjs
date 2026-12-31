@@ -399,11 +399,47 @@ test('Thermal receipt HTML escaping prevents XSS & rejects tampered strings', ()
   const kitchenHtml = thermalPrinter.buildKitchenTicketBodyHtml(maliciousOrder);
 
   assert.equal(customerHtml.includes('<script>'), false);
-  assert.equal(customerHtml.includes('<img'), false);
+  assert.equal(customerHtml.includes('<img src=x'), false);
   assert.equal(customerHtml.includes('<svg'), false);
   assert.equal(kitchenHtml.includes('<script>'), false);
+  assert.ok(customerHtml.includes('<img class="receipt-logo" src="data:image/jpeg;base64,'));
+  assert.equal((customerHtml.match(/<img\b/gi) ?? []).length, 1);
   assert.ok(customerHtml.includes('&lt;script&gt;'));
+  assert.ok(customerHtml.includes('&lt;img src=x onerror=alert(2)&gt;'));
   assert.ok(customerHtml.includes('0 DA')); // coerced NaN safely
+
+  // Confirm a clean real receipt with embedded inline logo passes Electron IPC print validator
+  const cleanOrder = {
+    ...maliciousOrder,
+    order_number: '#GR-101',
+    status: 'accepted',
+    table_number: '3',
+    customer_phone: '0560687462',
+    delivery_address: 'Takbou / Medea',
+    rejection_reason: null,
+    items: [
+      {
+        item_id: 'item-1',
+        name_fr: 'Tacos Mixte',
+        name_ar: 'تاكوس ميكس',
+        size: 'L',
+        qty: 1,
+        unit_price: 750,
+        supplements: [],
+        line_total: 750,
+      },
+    ],
+  };
+  const cleanDoc = thermalPrinter.buildThermalDocumentHtml(cleanOrder, {
+    printer_width: '80mm',
+    print_kitchen_copy: false,
+  });
+  const printValidation = electronSecurity.validatePrintThermalPayload({
+    paperWidth: '80mm',
+    customerHtml: cleanDoc,
+    printKitchenCopy: false,
+  });
+  assert.equal(printValidation.ok, true);
 });
 
 test('Static security invariants across Electron, React, API, and SQL migrations', () => {

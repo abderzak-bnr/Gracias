@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Printer, X } from 'lucide-react';
+import { RECEIPT_LOGO_DATA_URL } from '../../assets/receiptLogo';
 import { formatOrderItemLine } from '../../lib/orderFormat';
 import {
   formatReceiptDate,
@@ -21,37 +22,78 @@ interface ThermalReceiptTemplateProps {
   onClose: () => void;
 }
 
-const CustomerReceiptPreview: React.FC<{ order: AdminOrder }> = ({ order }) => {
+const CustomerReceiptPreview: React.FC<{
+  order: AdminOrder;
+  isNarrow: boolean;
+}> = ({ order, isNarrow }) => {
   const deliveryFee = Math.max(0, Math.round(Number(order.delivery_fee || 0)));
   const subtotal = Math.max(0, Math.round(Number(order.subtotal || 0)));
   const total = Math.max(0, Math.round(Number(order.total || 0)));
 
   return (
-    <div dir="ltr" lang="fr" className="space-y-1.5 text-left text-black">
-      <div className="text-center text-base font-black tracking-[2px]">
+    <div dir="ltr" lang="fr" className="space-y-1.5 text-left text-[#000000]">
+      <div className="mb-1 flex justify-center">
+        <img
+          src={RECEIPT_LOGO_DATA_URL}
+          alt="Gracias"
+          className={`h-auto object-contain grayscale contrast-200 ${
+            isNarrow ? 'w-[84px]' : 'w-[118px]'
+          }`}
+        />
+      </div>
+
+      <div
+        className={`text-center font-black tracking-[2px] text-[#000000] ${
+          isNarrow ? 'text-[18px]' : 'text-[20px]'
+        }`}
+      >
         GRACIAS
       </div>
-      <div className="text-center text-[10px] font-bold">
+      <div
+        className={`text-center font-semibold text-[#000000] ${
+          isNarrow ? 'text-[11.5px]' : 'text-[13px]'
+        }`}
+      >
         Takbou / Medea · Tél : 0560 68 74 62
       </div>
-      <div className="text-center text-[11px] font-bold">
+      <div
+        className={`text-center font-semibold text-[#000000] ${
+          isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+        }`}
+      >
         Reçu Client · {getReceiptSourceLabel(order.source)}
       </div>
 
-      <div className="border-t-2 border-black pt-1.5" />
+      <div className="border-t-2 border-[#000000] pt-1.5" />
 
-      <div className="text-center text-xl font-black tracking-wider">
+      <div
+        className={`text-center font-black tracking-wider text-[#000000] ${
+          isNarrow ? 'text-[21px]' : 'text-[24px]'
+        }`}
+      >
         {order.order_number}
       </div>
-      <div className="text-center text-[11px] font-bold">
+      <div
+        className={`text-center font-semibold text-[#000000] ${
+          isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+        }`}
+      >
         {getReceiptFulfillmentText(order)}
       </div>
-      <div className="text-center text-[11px] font-bold">
+      <div
+        className={`text-center font-semibold text-[#000000] ${
+          isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+        }`}
+      >
         {formatReceiptDate(order.created_at)}
       </div>
 
       {order.order_type === 'delivery' && (
-        <div className="space-y-0.5 text-[11px] font-bold">
+        <div
+          className={`space-y-0.5 font-semibold break-words text-[#000000] ${
+            isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+          }`}
+        >
           {order.customer_phone && <div>Tél : {order.customer_phone}</div>}
           {order.delivery_address && (
             <div>Adresse : {order.delivery_address}</div>
@@ -60,7 +102,11 @@ const CustomerReceiptPreview: React.FC<{ order: AdminOrder }> = ({ order }) => {
       )}
 
       {order.status === 'rejected' && (
-        <div className="border border-black px-1.5 py-1 text-[11px] font-extrabold">
+        <div
+          className={`border-[1.5px] border-[#000000] px-1.5 py-1 font-extrabold text-[#000000] ${
+            isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+          }`}
+        >
           <div>STATUT : REFUSÉE</div>
           {order.rejection_reason && (
             <div>Motif : {order.rejection_reason}</div>
@@ -68,7 +114,7 @@ const CustomerReceiptPreview: React.FC<{ order: AdminOrder }> = ({ order }) => {
         </div>
       )}
 
-      <div className="border-t border-dashed border-black pt-1.5" />
+      <div className="border-t-[1.5px] border-dashed border-[#000000] pt-1.5" />
 
       <div className="space-y-1.5">
         {order.items.map((item, idx) => {
@@ -86,17 +132,23 @@ const CustomerReceiptPreview: React.FC<{ order: AdminOrder }> = ({ order }) => {
           return (
             <div
               key={`${item.item_id}-${idx}`}
-              className="flex items-start justify-between gap-2"
+              className={`flex items-start justify-between gap-2 text-[#000000] ${
+                isNarrow ? 'text-[12.5px]' : 'text-[14.5px]'
+              }`}
             >
-              <div className="min-w-0 flex-1 font-bold">
+              <div className="min-w-0 flex-1 font-bold break-words">
                 <div>{frLine}</div>
                 {note && (
-                  <div className="mt-0.5 pl-2 text-[10px] font-bold">
+                  <div
+                    className={`mt-0.5 pl-2 font-semibold text-[#000000] ${
+                      isNarrow ? 'text-[11.5px]' : 'text-[13px]'
+                    }`}
+                  >
                     Note : {note}
                   </div>
                 )}
               </div>
-              <div className="shrink-0 font-extrabold whitespace-nowrap">
+              <div className="shrink-0 font-bold whitespace-nowrap text-[#000000]">
                 {lineTotal} DA
               </div>
             </div>
@@ -104,10 +156,14 @@ const CustomerReceiptPreview: React.FC<{ order: AdminOrder }> = ({ order }) => {
         })}
       </div>
 
-      <div className="border-t border-dashed border-black pt-1.5" />
+      <div className="border-t-[1.5px] border-dashed border-[#000000] pt-1.5" />
 
       {deliveryFee > 0 && (
-        <div className="space-y-1 text-[11px] font-bold">
+        <div
+          className={`space-y-1 font-bold text-[#000000] ${
+            isNarrow ? 'text-[12.5px]' : 'text-[14px]'
+          }`}
+        >
           <div className="flex justify-between">
             <span>Sous-total</span>
             <span>{subtotal} DA</span>
@@ -119,34 +175,63 @@ const CustomerReceiptPreview: React.FC<{ order: AdminOrder }> = ({ order }) => {
         </div>
       )}
 
-      <div className="flex justify-between text-sm font-black">
+      <div
+        className={`flex items-baseline justify-between font-extrabold text-[#000000] ${
+          isNarrow ? 'text-[16px]' : 'text-[18px]'
+        }`}
+      >
         <span>TOTAL</span>
         <span>{total} DA</span>
       </div>
 
-      <div className="border-t border-dashed border-black pt-1.5" />
+      <div className="border-t-[1.5px] border-dashed border-[#000000] pt-1.5" />
 
-      <div className="text-center text-[11px] font-bold">
+      <div
+        className={`text-center font-bold text-[#000000] ${
+          isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+        }`}
+      >
         Merci pour votre visite !
       </div>
     </div>
   );
 };
 
-const KitchenTicketPreview: React.FC<{ order: AdminOrder }> = ({ order }) => (
-  <div dir="ltr" lang="fr" className="space-y-1.5 text-left text-black">
-    <div className="text-center text-[11px] font-extrabold">BON CUISINE</div>
-    <div className="text-center text-xl font-black tracking-wider">
+const KitchenTicketPreview: React.FC<{
+  order: AdminOrder;
+  isNarrow: boolean;
+}> = ({ order, isNarrow }) => (
+  <div dir="ltr" lang="fr" className="space-y-1.5 text-left text-[#000000]">
+    <div
+      className={`text-center font-extrabold text-[#000000] ${
+        isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+      }`}
+    >
+      BON CUISINE
+    </div>
+    <div
+      className={`text-center font-black tracking-wider text-[#000000] ${
+        isNarrow ? 'text-[21px]' : 'text-[24px]'
+      }`}
+    >
       {order.order_number}
     </div>
-    <div className="text-center text-[11px] font-extrabold">
+    <div
+      className={`text-center font-extrabold text-[#000000] ${
+        isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+      }`}
+    >
       {getReceiptFulfillmentText(order)}
     </div>
-    <div className="text-center text-[11px] font-bold">
+    <div
+      className={`text-center font-semibold text-[#000000] ${
+        isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+      }`}
+    >
       {formatReceiptTime(order.created_at)}
     </div>
 
-    <div className="border-t-2 border-black pt-1.5" />
+    <div className="border-t-2 border-[#000000] pt-1.5" />
 
     <div className="space-y-2 py-1">
       {order.items.map((item, idx) => {
@@ -163,11 +248,17 @@ const KitchenTicketPreview: React.FC<{ order: AdminOrder }> = ({ order }) => (
         return (
           <div
             key={`${item.item_id}-k-${idx}`}
-            className="text-sm font-black leading-snug"
+            className={`font-black leading-snug break-words text-[#000000] ${
+              isNarrow ? 'text-[14px]' : 'text-[16px]'
+            }`}
           >
             <div>{frLine}</div>
             {note && (
-              <div className="mt-0.5 pl-2.5 text-[11px] font-bold">
+              <div
+                className={`mt-0.5 pl-2.5 font-bold text-[#000000] ${
+                  isNarrow ? 'text-[12px]' : 'text-[13.5px]'
+                }`}
+              >
                 Note : {note}
               </div>
             )}
@@ -176,7 +267,7 @@ const KitchenTicketPreview: React.FC<{ order: AdminOrder }> = ({ order }) => (
       })}
     </div>
 
-    <div className="border-t-2 border-black" />
+    <div className="border-t-2 border-[#000000]" />
   </div>
 );
 
@@ -241,24 +332,22 @@ export const ThermalReceiptTemplate: React.FC<ThermalReceiptTemplateProps> = ({
           <div
             dir="ltr"
             lang="fr"
-            className={`mx-auto border border-[#EBEBE8] bg-white p-4 text-left font-mono text-black shadow-sm ${
-              isNarrow ? 'max-w-[230px] text-[11px]' : 'max-w-[305px] text-xs'
+            className={`mx-auto border border-[#EBEBE8] bg-white p-4 text-left font-mono text-[#000000] shadow-sm ${
+              isNarrow ? 'max-w-[240px]' : 'max-w-[325px]'
             }`}
           >
-            <CustomerReceiptPreview order={order} />
+            <CustomerReceiptPreview order={order} isNarrow={isNarrow} />
           </div>
 
           {settings.print_kitchen_copy && (
             <div
               dir="ltr"
               lang="fr"
-              className={`mx-auto border border-[#EBEBE8] bg-white p-4 text-left font-mono text-black shadow-sm ${
-                isNarrow
-                  ? 'max-w-[230px] text-[11px]'
-                  : 'max-w-[305px] text-xs'
+              className={`mx-auto border border-[#EBEBE8] bg-white p-4 text-left font-mono text-[#000000] shadow-sm ${
+                isNarrow ? 'max-w-[240px]' : 'max-w-[325px]'
               }`}
             >
-              <KitchenTicketPreview order={order} />
+              <KitchenTicketPreview order={order} isNarrow={isNarrow} />
             </div>
           )}
         </div>

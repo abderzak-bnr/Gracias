@@ -311,6 +311,22 @@ async function printSingleTicketHtml(html, paperWidth, config) {
         if (document.fonts && document.fonts.ready) {
           await document.fonts.ready;
         }
+        const imgs = Array.from(document.images || []);
+        await Promise.all(
+          imgs.map((img) => {
+            if (img.complete && img.naturalWidth > 0) {
+              return typeof img.decode === 'function'
+                ? img.decode().catch(() => {})
+                : Promise.resolve();
+            }
+            return new Promise((resolve) => {
+              const done = () => resolve();
+              img.addEventListener('load', done, { once: true });
+              img.addEventListener('error', done, { once: true });
+              setTimeout(done, 2000);
+            });
+          })
+        );
         await new Promise((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(resolve))
         );

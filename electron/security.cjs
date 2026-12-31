@@ -25,7 +25,7 @@ function hasControlChars(str) {
 }
 
 const PRINT_CSP_META =
-  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src \'none\'; script-src \'none\'; frame-src \'none\';">';
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; script-src \'none\'; frame-src \'none\';">';
 
 const DANGEROUS_HTML_PATTERNS = [
   /<\s*script\b/i,
