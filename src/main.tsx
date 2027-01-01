@@ -1,9 +1,11 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
+import { isDemoAdminRoute } from './lib/demoMode';
 import './index.css';
 
 const CustomerApp = lazy(() => import('./App.tsx'));
 const AdminApp = lazy(() => import('./pages/admin/AdminApp.tsx'));
+const DemoAdminApp = lazy(() => import('./pages/admin/DemoAdminApp.tsx'));
 
 function isAdminRoute(): boolean {
   if (import.meta.env.VITE_APP_MODE === 'pos') return true;
@@ -18,7 +20,8 @@ function isAdminRoute(): boolean {
   );
 }
 
-const isAdmin = isAdminRoute();
+const isDemoAdmin = isDemoAdminRoute();
+const isAdmin = !isDemoAdmin && isAdminRoute();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -29,7 +32,13 @@ createRoot(document.getElementById('root')!).render(
         </div>
       }
     >
-      {isAdmin ? <AdminApp /> : <CustomerApp />}
+      {isDemoAdmin ? (
+        <DemoAdminApp />
+      ) : isAdmin ? (
+        <AdminApp />
+      ) : (
+        <CustomerApp />
+      )}
     </Suspense>
   </StrictMode>
 );

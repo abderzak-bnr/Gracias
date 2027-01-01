@@ -30,6 +30,7 @@ interface AdminLayoutProps {
   syncedToastCount?: number | null;
   onDismissSyncedToast?: () => void;
   onManualSync?: () => void;
+  menuHref?: string;
   children: React.ReactNode;
 }
 
@@ -80,6 +81,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   syncedToastCount = null,
   onDismissSyncedToast,
   onManualSync,
+  menuHref = '/',
   children,
 }) => {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -324,7 +326,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               </a>
             ) : (
               <a
-                href="/"
+                href={menuHref}
                 className="rounded-full border border-[#EBEBE8] bg-[#F7F7F5] px-3.5 py-1.5 text-xs font-bold text-[#111111] transition-colors hover:border-[#111111]/30"
               >
                 {lang === 'fr' ? 'Menu client' : 'قائمة الزبائن'}

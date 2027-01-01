@@ -27,6 +27,7 @@ import { CategoryNav } from './components/CategoryNav';
 import { BestSellersStrip } from './components/BestSellersStrip';
 import { MenuCard } from './components/MenuCard';
 import type { OrderDrawerTab } from './components/OrderDrawer';
+import { isDemoCustomerRoute } from './lib/demoMode';
 
 const ItemModal = lazy(() =>
   import('./components/ItemModal').then((m) => ({ default: m.ItemModal }))
@@ -41,16 +42,31 @@ const OrderReceiptModal = lazy(() =>
 );
 
 const ORDER_HISTORY_STORAGE_KEY = 'gracias_order_history';
+const DEMO_ORDER_HISTORY_STORAGE_KEY = 'gracias_demo_order_history';
+const DEMO_ORDER_COUNTER_KEY = 'gracias_demo_order_counter';
 
-function loadOrderHistory(): OrderRecord[] {
+function loadOrderHistory(storageKey: string): OrderRecord[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(ORDER_HISTORY_STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as OrderRecord[]) : [];
   } catch {
     return [];
+  }
+}
+
+function nextDemoOrderNumber(): string {
+  try {
+    const current = Number(
+      window.localStorage.getItem(DEMO_ORDER_COUNTER_KEY) ?? '0'
+    );
+    const next = Number.isFinite(current) && current >= 0 ? current + 1 : 1;
+    window.localStorage.setItem(DEMO_ORDER_COUNTER_KEY, String(next));
+    return `#DEMO-${String(next).padStart(3, '0')}`;
+  } catch {
+    return `#DEMO-${String(Math.floor(100 + Math.random() * 900))}`;
   }
 }
 
@@ -77,9 +93,15 @@ export function App() {
     item: MenuItem;
     initialSize?: 'M' | 'L' | 'XL';
   } | null>(null);
+  const isDemoMode = useMemo(() => isDemoCustomerRoute(), []);
+  const historyStorageKey = isDemoMode
+    ? DEMO_ORDER_HISTORY_STORAGE_KEY
+    : ORDER_HISTORY_STORAGE_KEY;
+
   const [orderItems, setOrderItems] = useState<OrderLineItem[]>([]);
-  const [orderHistory, setOrderHistory] =
-    useState<OrderRecord[]>(loadOrderHistory);
+  const [orderHistory, setOrderHistory] = useState<OrderRecord[]>(() =>
+    loadOrderHistory(historyStorageKey)
+  );
   const [isOrderOpen, setIsOrderOpen] = useState(false);
   const [orderTab, setOrderTab] = useState<OrderDrawerTab>('current');
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
@@ -321,16 +343,34 @@ export function App() {
       const total = subtotal + payload.deliveryFee;
 
       try {
-        const result = await submitCustomerOrder({
-          fulfillment: payload.fulfillment,
-          tableNumber: payload.tableNumber,
-          phone: payload.phone,
-          address: payload.address,
-          items: orderItems,
-          subtotal,
-          deliveryFee: payload.deliveryFee,
-          total,
-        });
+        const result = isDemoMode
+          ? await new Promise<{
+              orderNumber: string;
+              createdAt: string;
+              subtotal: number;
+              deliveryFee: number;
+              total: number;
+            }>((resolve) => {
+              setTimeout(() => {
+                resolve({
+                  orderNumber: nextDemoOrderNumber(),
+                  createdAt: new Date().toISOString(),
+                  subtotal,
+                  deliveryFee: payload.deliveryFee,
+                  total,
+                });
+              }, 300);
+            })
+          : await submitCustomerOrder({
+              fulfillment: payload.fulfillment,
+              tableNumber: payload.tableNumber,
+              phone: payload.phone,
+              address: payload.address,
+              items: orderItems,
+              subtotal,
+              deliveryFee: payload.deliveryFee,
+              total,
+            });
 
         const formattedTime = new Date(result.createdAt).toLocaleString(
           lang === 'ar' ? 'ar-DZ' : 'fr-FR',
@@ -373,7 +413,7 @@ export function App() {
           const nextHistory = [newOrder, ...prev];
           try {
             window.localStorage.setItem(
-              ORDER_HISTORY_STORAGE_KEY,
+              historyStorageKey,
               JSON.stringify(nextHistory)
             );
           } catch {
@@ -395,7 +435,7 @@ export function App() {
         setIsSubmittingOrder(false);
       }
     },
-    [orderItems, isSubmittingOrder, lang]
+    [orderItems, isSubmittingOrder, lang, isDemoMode, historyStorageKey]
   );
 
   const handleViewReceipt = useCallback((order: OrderRecord) => {
@@ -410,6 +450,26 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-[#111111] pb-28">
+      {isDemoMode && (
+        <div className="bg-[#111111] px-3 py-2 text-white">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-[11px] font-semibold sm:px-3">
+            <span className="inline-flex items-center gap-2">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#D92323]" />
+              <span>
+                {lang === 'ar'
+                  ? 'وضع تجريبي (Demo) — الطلبات وهمية ولا تُرسل للمطعم'
+                  : 'Mode Démo — Commandes simulées (non envoyées au restaurant)'}
+              </span>
+            </span>
+            <a
+              href="/demo/admin"
+              className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-white transition-colors hover:bg-white/25"
+            >
+              {lang === 'ar' ? 'تجربة لوحة التحكم ←' : 'Voir Dashboard Démo →'}
+            </a>
+          </div>
+        </div>
+      )}
       <Header
         lang={lang}
         onToggleLang={setLang}
@@ -649,7 +709,7 @@ export function App() {
             activeTab={orderTab}
             deliveryFee={deliveryFee}
             lockedMode={lockedOrderMode}
-            isAcceptingOrders={isAcceptingOrders}
+            isAcceptingOrders={isDemoMode ? true : isAcceptingOrders}
             isSubmitting={isSubmittingOrder}
             submitError={orderSubmitError}
             onTabChange={setOrderTab}
