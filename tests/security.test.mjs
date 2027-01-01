@@ -217,6 +217,33 @@ test('Electron IPC sender and payload validation', () => {
     electronSecurity.validateStorageWritePayload('../../etc/passwd', {}).ok,
     false
   );
+
+  // Local image cache validation (Electron disk image storage)
+  assert.equal(electronSecurity.isSafeLocalImageFilename('abc123.webp'), true);
+  assert.equal(electronSecurity.isSafeLocalImageFilename('../evil.webp'), false);
+  assert.equal(electronSecurity.isSafeLocalImageFilename('evil.svg'), false);
+  assert.equal(
+    electronSecurity.validateImageCacheUrl('https://ujnntyurubbitsusjxjq.supabase.co/storage/v1/object/public/menu-images/items/a.webp').ok,
+    true
+  );
+  assert.equal(
+    electronSecurity.validateImageCacheUrl('http://127.0.0.1/secret.png').ok,
+    false
+  );
+  assert.equal(
+    electronSecurity.validateLocalImageSavePayload({
+      fileName: 'local-1.webp',
+      base64Data: 'UklGRg==',
+    }).ok,
+    true
+  );
+  assert.equal(
+    electronSecurity.validateLocalImageSavePayload({
+      fileName: '../local-1.webp',
+      base64Data: 'UklGRg==',
+    }).ok,
+    false
+  );
 });
 
 test('Customer order input validation & bounds', () => {

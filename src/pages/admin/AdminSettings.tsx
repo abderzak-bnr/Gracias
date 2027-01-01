@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   HardDrive,
   KeyRound,
   Loader2,
@@ -10,6 +11,10 @@ import {
   Save,
 } from 'lucide-react';
 import { AdminQrGenerator } from '../../components/admin/AdminQrGenerator';
+import {
+  cacheMenuImagesToDisk,
+  getCachedImageCount,
+} from '../../lib/localImageCache';
 import { SUPABASE_TIMEOUT_MS, withTimeout } from '../../lib/localPosStorage';
 import {
   LOCAL_SETTINGS_EVENT,
@@ -18,6 +23,7 @@ import {
   hasLocalCashierPin,
   isLocalOnlyMode,
   loadLocalPosSettings,
+  loadOfflineMenuCache,
   setLocalCashierPin,
   setLocalOnlyMode,
   updateOfflineStoreSettingsCache,
@@ -185,6 +191,30 @@ const SETTINGS_COPY = {
     fr: 'Le code PIN doit contenir entre 4 et 6 chiffres.',
     ar: 'يجب أن يتكون رمز PIN من 4 إلى 6 أرقام.',
   },
+  imagesCacheLabel: {
+    fr: 'Images du menu hors ligne',
+    ar: 'صور المنيو على الجهاز (بدون إنترنت)',
+  },
+  imagesCacheHint: {
+    fr: 'Télécharge toutes les photos des plats sur le disque local pour les afficher sans Internet.',
+    ar: 'يحفظ جميع صور الأطباق على القرص المحلي لتظهر فوراً حتى عند انقطاع الإنترنت أو في الوضع المحلي.',
+  },
+  imagesCacheBtn: {
+    fr: 'Enregistrer les images sur ce PC',
+    ar: 'حفظ صور المنيو على الجهاز',
+  },
+  imagesCaching: {
+    fr: 'Téléchargement...',
+    ar: 'جاري حفظ الصور...',
+  },
+  imagesCachedSuffix: {
+    fr: 'images sur disque',
+    ar: 'صورة محفوظة محلياً',
+  },
+  imagesCacheOfflineErr: {
+    fr: 'Connectez-vous à Internet pour télécharger les images.',
+    ar: 'يرجى الاتصال بالإنترنت أولاً لتحميل الصور.',
+  },
 } as const;
 
 function printBrowserTestTicket(paperWidth: PrinterWidth): void {
@@ -285,6 +315,10 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
     hasLocalCashierPin()
   );
   const [pinDraft, setPinDraft] = useState('');
+  const [cachedImagesCount, setCachedImagesCount] = useState<number>(() =>
+    getCachedImageCount()
+  );
+  const [isCachingImages, setIsCachingImages] = useState(false);
   const [localNotice, setLocalNotice] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -527,6 +561,54 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
       message: SETTINGS_COPY.pinClearedToast[lang],
     });
     setTimeout(() => setLocalNotice(null), 3500);
+  };
+
+  const handleSyncImagesToDisk = async () => {
+    if (isCachingImages) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setLocalNotice({
+        type: 'error',
+        message: SETTINGS_COPY.imagesCacheOfflineErr[lang],
+      });
+      return;
+    }
+
+    setIsCachingImages(true);
+    setLocalNotice(null);
+    try {
+      let urls: Array<string | null | undefined> = (
+        loadOfflineMenuCache()?.menuItems ?? []
+      ).map((i) => i.image_url);
+
+      if (urls.length === 0 && supabase) {
+        const { data } = await withTimeout(
+          supabase.from('menu_items').select('image_url'),
+          SUPABASE_TIMEOUT_MS
+        );
+        if (Array.isArray(data)) {
+          urls = data.map((r: { image_url?: string | null }) => r.image_url);
+        }
+      }
+
+      const res = await cacheMenuImagesToDisk(urls, { force: true });
+      const nextCount = getCachedImageCount();
+      setCachedImagesCount(nextCount);
+      setLocalNotice({
+        type: 'success',
+        message:
+          lang === 'fr'
+            ? `${res.cached}/${res.total} images enregistrées sur le disque local.`
+            : `تم حفظ ${res.cached} من أصل ${res.total} صورة على القرص المحلي بنجاح.`,
+      });
+      setTimeout(() => setLocalNotice(null), 4000);
+    } catch {
+      setLocalNotice({
+        type: 'error',
+        message: SETTINGS_COPY.imagesCacheOfflineErr[lang],
+      });
+    } finally {
+      setIsCachingImages(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -814,6 +896,43 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ lang }) => {
                 </button>
               )}
             </div>
+          </div>
+        )}
+
+        {isElectron && (
+          <div className="mt-4 flex flex-col justify-between gap-3 border-t border-[#EBEBE8] pt-4 sm:flex-row sm:items-center">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-bold text-[#111111]">
+                  {SETTINGS_COPY.imagesCacheLabel[lang]}
+                </p>
+                <span className="rounded-full bg-[#F7F7F5] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]">
+                  {cachedImagesCount} {SETTINGS_COPY.imagesCachedSuffix[lang]}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-[#666663]">
+                {SETTINGS_COPY.imagesCacheHint[lang]}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={isCachingImages}
+              onClick={() => void handleSyncImagesToDisk()}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#111111] px-4 py-2 text-xs font-bold text-white transition-transform hover:bg-[#111111]/90 active:scale-[0.98] disabled:opacity-60"
+            >
+              {isCachingImages ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>{SETTINGS_COPY.imagesCaching[lang]}</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{SETTINGS_COPY.imagesCacheBtn[lang]}</span>
+                </>
+              )}
+            </button>
           </div>
         )}
 

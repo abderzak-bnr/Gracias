@@ -39,6 +39,13 @@ export interface PosStorageBridge {
   write: (key: PosStorageKey, data: unknown) => Promise<{ ok: boolean; error?: string }>;
 }
 
+export interface PosCacheImageResult {
+  ok: boolean;
+  localUrl?: string;
+  fileName?: string;
+  error?: string;
+}
+
 export interface GraciasPOSBridge {
   isElectron: true;
   getPrinters: () => Promise<PosPrinterInfo[]>;
@@ -53,6 +60,12 @@ export interface GraciasPOSBridge {
     key: PosStorageKey,
     data: unknown
   ) => Promise<{ ok: boolean; error?: string }>;
+  cacheImage?: (url: string) => Promise<PosCacheImageResult>;
+  saveLocalImage?: (payload: {
+    fileName: string;
+    base64Data: string;
+  }) => Promise<PosCacheImageResult>;
+  listLocalImages?: () => Promise<string[]>;
 }
 
 declare global {

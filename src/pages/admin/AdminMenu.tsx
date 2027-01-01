@@ -18,6 +18,12 @@ import {
   deleteMenuImageIfOwned,
   uploadMenuImage,
 } from '../../lib/imageUpload';
+import {
+  LOCAL_IMAGES_UPDATED_EVENT,
+  cacheMenuImagesToDisk,
+  resolvePosImageUrl,
+  saveCompressedImageToDisk,
+} from '../../lib/localImageCache';
 import { SUPABASE_TIMEOUT_MS, withTimeout } from '../../lib/localPosStorage';
 import {
   LOCAL_MENU_EVENT,
@@ -164,6 +170,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
     const cached = loadOfflineMenuCache();
     return !(cached && cached.menuItems.length > 0);
   });
+  const [, setImageCacheRev] = useState(0);
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -219,13 +226,16 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
       setIsLoading(false);
     };
     const syncSettings = () => setLocalOnly(isLocalOnlyMode());
+    const syncLocalImages = () => setImageCacheRev((r) => r + 1);
     window.addEventListener(LOCAL_MENU_EVENT, syncLocal);
     window.addEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocal);
     window.addEventListener(LOCAL_SETTINGS_EVENT, syncSettings);
+    window.addEventListener(LOCAL_IMAGES_UPDATED_EVENT, syncLocalImages);
     return () => {
       window.removeEventListener(LOCAL_MENU_EVENT, syncLocal);
       window.removeEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocal);
       window.removeEventListener(LOCAL_SETTINGS_EVENT, syncSettings);
+      window.removeEventListener(LOCAL_IMAGES_UPDATED_EVENT, syncLocalImages);
     };
   }, []);
 
@@ -282,6 +292,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
             categories: nextCats,
             menuItems: nextItems,
           });
+          void cacheMenuImagesToDisk(nextItems.map((i) => i.image_url));
         }
       } catch {
         // Offline or Supabase unreachable: stay cleanly on cached disk menu.json
@@ -562,8 +573,9 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
 
       if (offlineOrLocalOnly) {
         const compressed = await compressImageToWebP(file);
-        const dataUrl = await blobToDataUrl(compressed.blob);
-        setFormImageUrl(dataUrl);
+        const diskUrl = await saveCompressedImageToDisk(compressed.blob);
+        const finalUrl = diskUrl || (await blobToDataUrl(compressed.blob));
+        setFormImageUrl(finalUrl);
         setUploadStats(
           `${formatKb(compressed.originalSizeKb)} → ${compressed.compressedSizeKb} KB WebP (local)`
         );
@@ -576,15 +588,17 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
         setUploadStats(
           `${formatKb(res.originalSizeKb)} → ${res.compressedSizeKb} KB WebP`
         );
+        void cacheMenuImagesToDisk([res.publicUrl], { force: true });
 
         if (previousTempUrl) {
           await deleteMenuImageIfOwned(previousTempUrl).catch(() => {});
         }
       } catch {
-        // Fallback cleanly to compressed local WebP data URL if cloud storage is unreachable
+        // Fallback cleanly to compressed local WebP on disk (or data URL) if cloud storage is unreachable
         const compressed = await compressImageToWebP(file);
-        const dataUrl = await blobToDataUrl(compressed.blob);
-        setFormImageUrl(dataUrl);
+        const diskUrl = await saveCompressedImageToDisk(compressed.blob);
+        const finalUrl = diskUrl || (await blobToDataUrl(compressed.blob));
+        setFormImageUrl(finalUrl);
         setUploadStats(
           `${formatKb(compressed.originalSizeKb)} → ${compressed.compressedSizeKb} KB WebP (local)`
         );
@@ -958,7 +972,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
                   <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#F7F7F5]">
                     {item.image_url ? (
                       <img
-                        src={item.image_url}
+                        src={resolvePosImageUrl(item.image_url)}
                         alt={item.name_fr}
                         loading="lazy"
                         decoding="async"
@@ -1126,7 +1140,7 @@ export const AdminMenu: React.FC<AdminMenuProps> = ({ lang }) => {
                       </div>
                     ) : formImageUrl ? (
                       <img
-                        src={formImageUrl}
+                        src={resolvePosImageUrl(formImageUrl)}
                         alt="Preview"
                         className="h-full w-full object-cover"
                       />

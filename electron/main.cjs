@@ -6,13 +6,17 @@ const {
   session,
   shell,
 } = require('electron');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
   getSafeDevOrigin,
   isAllowedInAppUrl,
   isAuthorizedIpcEvent,
+  isSafeLocalImageFilename,
   isTrustedExternalUrl,
+  validateImageCacheUrl,
+  validateLocalImageSavePayload,
   validatePaperWidth,
   validatePrintThermalPayload,
   validateSaveConfigPayload,
@@ -87,6 +91,103 @@ const storageWriteQueues = new Map();
 
 function getPosDataDir() {
   return path.join(app.getPath('userData'), 'pos-data');
+}
+
+function getPosImagesDir() {
+  return path.join(getPosDataDir(), 'images');
+}
+
+function getImageExtensionFromUrlOrMime(rawUrl, contentType) {
+  const mime = String(contentType || '').toLowerCase();
+  if (mime.includes('image/webp')) return '.webp';
+  if (mime.includes('image/png')) return '.png';
+  if (mime.includes('image/jpeg') || mime.includes('image/jpg')) return '.jpg';
+
+  try {
+    const ext = path.extname(new URL(rawUrl).pathname).toLowerCase();
+    if (ext === '.webp' || ext === '.png' || ext === '.jpg' || ext === '.jpeg') {
+      return ext === '.jpeg' ? '.jpg' : ext;
+    }
+  } catch {
+    // Fallback below
+  }
+  return '.webp';
+}
+
+async function saveLocalImageBuffer(fileName, buffer) {
+  const imagesDir = getPosImagesDir();
+  await fs.promises.mkdir(imagesDir, { recursive: true });
+  const targetPath = path.resolve(imagesDir, fileName);
+  if (!targetPath.startsWith(imagesDir + path.sep)) {
+    throw new Error('Invalid image path');
+  }
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await fs.promises.writeFile(tmpPath, buffer);
+    await atomicRenameWithRetry(tmpPath, targetPath);
+    return {
+      ok: true,
+      fileName,
+      localUrl: `gracias://pos/local-images/${encodeURIComponent(fileName)}`,
+    };
+  } catch (err) {
+    await fs.promises.unlink(tmpPath).catch(() => {});
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Image write failed',
+    };
+  }
+}
+
+async function cacheRemoteImageToDisk(rawUrl) {
+  const urlHash = crypto.createHash('sha256').update(rawUrl).digest('hex').slice(0, 24);
+  const imagesDir = getPosImagesDir();
+
+  // Fast path: check if already cached on disk
+  for (const ext of ['.webp', '.png', '.jpg']) {
+    const existingName = `${urlHash}${ext}`;
+    const existingPath = path.join(imagesDir, existingName);
+    try {
+      const stat = await fs.promises.stat(existingPath);
+      if (stat.isFile() && stat.size > 0) {
+        return {
+          ok: true,
+          fileName: existingName,
+          localUrl: `gracias://pos/local-images/${existingName}`,
+        };
+      }
+    } catch {
+      // Not cached yet
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(rawUrl, { signal: controller.signal });
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().startsWith('image/')) {
+      return { ok: false, error: 'Non-image response' };
+    }
+    const arrayBuf = await res.arrayBuffer();
+    const buffer = Buffer.from(arrayBuf);
+    if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
+      return { ok: false, error: 'Image too large or empty' };
+    }
+    const ext = getImageExtensionFromUrlOrMime(rawUrl, contentType);
+    const fileName = `${urlHash}${ext}`;
+    return await saveLocalImageBuffer(fileName, buffer);
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Image download failed',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function enqueueStorageWrite(key, taskFn) {
@@ -223,6 +324,33 @@ function registerGraciasProtocol() {
       let reqPath = decodeURIComponent(parsedUrl.pathname || '/');
       if (reqPath === '/' || reqPath === '') {
         reqPath = '/index.html';
+      }
+
+      // Serve locally cached POS menu images from userData/pos-data/images/
+      if (reqPath.startsWith('/local-images/')) {
+        const fileName = reqPath.slice('/local-images/'.length);
+        if (!isSafeLocalImageFilename(fileName)) {
+          return new Response('Forbidden', { status: 403 });
+        }
+        const imagesDir = getPosImagesDir();
+        const imgPath = path.resolve(imagesDir, fileName);
+        if (!imgPath.startsWith(imagesDir + path.sep)) {
+          return new Response('Forbidden', { status: 403 });
+        }
+        try {
+          const imgData = await fs.promises.readFile(imgPath);
+          const ext = path.extname(imgPath).toLowerCase();
+          const mimeType = MIME_TYPES[ext] || 'image/webp';
+          return new Response(imgData, {
+            status: 200,
+            headers: {
+              ...buildProtocolHeaders(mimeType),
+              'Cache-Control': 'public, max-age=31536000, immutable',
+            },
+          });
+        } catch {
+          return new Response('Not found', { status: 404 });
+        }
       }
 
       const relativePath = reqPath.replace(/^\/+/, '');
@@ -691,6 +819,34 @@ function registerIpcHandlers() {
       return { ok: false, error: check.error };
     }
     return writePosDataFile(check.value.key, check.value.serialized);
+  });
+
+  ipcMain.handle('images:cache-url', async (event, rawUrl) => {
+    assertAuthorizedSender(event);
+    const check = validateImageCacheUrl(rawUrl);
+    if (!check.ok) {
+      return { ok: false, error: check.error };
+    }
+    return cacheRemoteImageToDisk(check.value);
+  });
+
+  ipcMain.handle('images:save-local', async (event, payload) => {
+    assertAuthorizedSender(event);
+    const check = validateLocalImageSavePayload(payload);
+    if (!check.ok) {
+      return { ok: false, error: check.error };
+    }
+    return saveLocalImageBuffer(check.value.fileName, check.value.buffer);
+  });
+
+  ipcMain.handle('images:list-local', async (event) => {
+    assertAuthorizedSender(event);
+    try {
+      const entries = await fs.promises.readdir(getPosImagesDir());
+      return entries.filter((f) => isSafeLocalImageFilename(f));
+    } catch {
+      return [];
+    }
   });
 }
 

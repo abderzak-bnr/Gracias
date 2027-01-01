@@ -14,6 +14,8 @@ const ALLOWED_STORAGE_KEYS = new Set([
 const MAX_PRINTER_NAME_LENGTH = 200;
 const MAX_RECEIPT_HTML_BYTES = 262144; // 256 KB
 const MAX_STORAGE_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
+const MAX_LOCAL_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+const SAFE_IMAGE_FILENAME_RE = /^[a-zA-Z0-9._-]{1,120}\.(webp|png|jpe?g)$/i;
 function hasControlChars(str) {
   for (let i = 0; i < str.length; i += 1) {
     const code = str.charCodeAt(i);
@@ -268,16 +270,60 @@ function validatePrintThermalPayload(payload) {
   };
 }
 
+function isSafeLocalImageFilename(name) {
+  return (
+    typeof name === 'string' &&
+    !name.includes('..') &&
+    !name.includes('/') &&
+    !name.includes('\\') &&
+    SAFE_IMAGE_FILENAME_RE.test(name)
+  );
+}
+
+function validateImageCacheUrl(rawUrl) {
+  if (!isTrustedExternalUrl(rawUrl)) {
+    return { ok: false, error: 'Untrusted image URL' };
+  }
+  return { ok: true, value: rawUrl.trim() };
+}
+
+function validateLocalImageSavePayload(payload) {
+  if (!isPlainObject(payload)) {
+    return { ok: false, error: 'Invalid image payload' };
+  }
+  if (!isSafeLocalImageFilename(payload.fileName)) {
+    return { ok: false, error: 'Invalid image filename' };
+  }
+  if (typeof payload.base64Data !== 'string' || !payload.base64Data.trim()) {
+    return { ok: false, error: 'Empty image data' };
+  }
+  const cleanB64 = payload.base64Data.replace(/^data:image\/[a-z0-9+.-]+;base64,/i, '');
+  const buffer = Buffer.from(cleanB64, 'base64');
+  if (!buffer.length || buffer.length > MAX_LOCAL_IMAGE_BYTES) {
+    return { ok: false, error: 'Image size out of bounds' };
+  }
+  return {
+    ok: true,
+    value: {
+      fileName: payload.fileName,
+      buffer,
+    },
+  };
+}
+
 module.exports = {
   ALLOWED_STORAGE_KEYS,
   getSafeDevOrigin,
   isAllowedInAppUrl,
   isTrustedExternalUrl,
   isAuthorizedIpcEvent,
+  isSafeLocalImageFilename,
   validatePaperWidth,
   validateSaveConfigPayload,
   validateStorageKey,
   validateStorageWritePayload,
+  validateImageCacheUrl,
+  validateLocalImageSavePayload,
   sanitizeAndValidateReceiptHtml,
   validatePrintThermalPayload,
 };

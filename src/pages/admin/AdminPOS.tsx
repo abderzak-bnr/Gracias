@@ -15,6 +15,11 @@ import {
   X,
 } from 'lucide-react';
 import { isMainDishCategory } from '../../data/menuData';
+import {
+  LOCAL_IMAGES_UPDATED_EVENT,
+  cacheMenuImagesToDisk,
+  resolvePosImageUrl,
+} from '../../lib/localImageCache';
 import { SUPABASE_TIMEOUT_MS, withTimeout } from '../../lib/localPosStorage';
 import { formatOrderItemLine } from '../../lib/orderFormat';
 import {
@@ -122,6 +127,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
   const [loadedImageIds, setLoadedImageIds] = useState<Record<string, string>>(
     {}
   );
+  const [, setImageCacheRev] = useState(0);
   const [offlineSavedOrderNum, setOfflineSavedOrderNum] = useState<
     string | null
   >(null);
@@ -163,13 +169,19 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
     const syncLocalSettings = () => {
       setLocalOnly(isLocalOnlyMode());
     };
+    const syncLocalImages = () => {
+      setBrokenImageIds({});
+      setImageCacheRev((r) => r + 1);
+    };
     window.addEventListener(LOCAL_MENU_EVENT, syncLocalMenu);
     window.addEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocalMenu);
     window.addEventListener(LOCAL_SETTINGS_EVENT, syncLocalSettings);
+    window.addEventListener(LOCAL_IMAGES_UPDATED_EVENT, syncLocalImages);
     return () => {
       window.removeEventListener(LOCAL_MENU_EVENT, syncLocalMenu);
       window.removeEventListener(POS_STORAGE_HYDRATED_EVENT, syncLocalMenu);
       window.removeEventListener(LOCAL_SETTINGS_EVENT, syncLocalSettings);
+      window.removeEventListener(LOCAL_IMAGES_UPDATED_EVENT, syncLocalImages);
     };
   }, []);
 
@@ -227,6 +239,7 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
             categories: nextCats,
             menuItems: nextItems,
           });
+          void cacheMenuImagesToDisk(nextItems.map((i) => i.image_url));
         }
       } catch {
         // Keep cached categories/items when offline or unreachable
@@ -659,41 +672,44 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
 
                 <div>
                   <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F7F7F5]">
-                    {item.image_url && !brokenImageIds[item.id] ? (
-                      <>
-                        {loadedImageIds[item.id] !== item.image_url && (
-                          <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
-                        )}
-                        <img
-                          src={item.image_url}
-                          alt={lang === 'ar' ? item.name_ar : item.name_fr}
-                          loading={isAboveFold ? 'eager' : 'lazy'}
-                          fetchPriority={isAboveFold ? 'high' : undefined}
-                          decoding="async"
-                          onLoad={() =>
-                            setLoadedImageIds((prev) => ({
-                              ...prev,
-                              [item.id]: item.image_url ?? '',
-                            }))
-                          }
-                          onError={() =>
-                            setBrokenImageIds((prev) => ({
-                              ...prev,
-                              [item.id]: true,
-                            }))
-                          }
-                          className={`h-full w-full object-cover transition-opacity duration-300 ${
-                            loadedImageIds[item.id] === item.image_url
-                              ? 'opacity-100'
-                              : 'opacity-0'
-                          }`}
-                        />
-                      </>
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-[#999994]">
-                        <Utensils className="h-5 w-5" />
-                      </div>
-                    )}
+                    {(() => {
+                      const resolvedSrc = resolvePosImageUrl(item.image_url);
+                      return resolvedSrc && !brokenImageIds[item.id] ? (
+                        <>
+                          {loadedImageIds[item.id] !== resolvedSrc && (
+                            <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+                          )}
+                          <img
+                            src={resolvedSrc}
+                            alt={lang === 'ar' ? item.name_ar : item.name_fr}
+                            loading={isAboveFold ? 'eager' : 'lazy'}
+                            fetchPriority={isAboveFold ? 'high' : undefined}
+                            decoding="async"
+                            onLoad={() =>
+                              setLoadedImageIds((prev) => ({
+                                ...prev,
+                                [item.id]: resolvedSrc,
+                              }))
+                            }
+                            onError={() =>
+                              setBrokenImageIds((prev) => ({
+                                ...prev,
+                                [item.id]: true,
+                              }))
+                            }
+                            className={`h-full w-full object-cover transition-opacity duration-300 ${
+                              loadedImageIds[item.id] === resolvedSrc
+                                ? 'opacity-100'
+                                : 'opacity-0'
+                            }`}
+                          />
+                        </>
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[#999994]">
+                          <Utensils className="h-5 w-5" />
+                        </div>
+                      );
+                    })()}
                     {!item.is_available && (
                       <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-xs font-extrabold uppercase text-white">
                         {POS_COPY.soldOut[lang]}
@@ -1079,42 +1095,45 @@ export const AdminPOS: React.FC<AdminPOSProps> = ({
               )}
 
               <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#F7F7F5]">
-                {addon.image_url && !brokenImageIds[addon.id] ? (
-                  <>
-                    {loadedImageIds[addon.id] !== addon.image_url && (
-                      <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
-                    )}
-                    <img
-                      src={addon.image_url}
-                      alt={lang === 'ar' ? addon.name_ar : addon.name_fr}
-                      loading="lazy"
-                      decoding="async"
-                      onLoad={() =>
-                        setLoadedImageIds((prev) => ({
-                          ...prev,
-                          [addon.id]: addon.image_url ?? '',
-                        }))
-                      }
-                      onError={() =>
-                        setBrokenImageIds((prev) => ({
-                          ...prev,
-                          [addon.id]: true,
-                        }))
-                      }
-                      className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
-                        loadedImageIds[addon.id] === addon.image_url
-                          ? disabled
-                            ? 'opacity-100 grayscale'
-                            : 'opacity-100'
-                          : 'opacity-0'
-                      }`}
-                    />
-                  </>
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center text-[#999994]">
-                    <Utensils className="h-5 w-5" />
-                  </div>
-                )}
+                {(() => {
+                  const resolvedAddonSrc = resolvePosImageUrl(addon.image_url);
+                  return resolvedAddonSrc && !brokenImageIds[addon.id] ? (
+                    <>
+                      {loadedImageIds[addon.id] !== resolvedAddonSrc && (
+                        <div className="absolute inset-0 animate-pulse bg-[#F7F7F5]" />
+                      )}
+                      <img
+                        src={resolvedAddonSrc}
+                        alt={lang === 'ar' ? addon.name_ar : addon.name_fr}
+                        loading="lazy"
+                        decoding="async"
+                        onLoad={() =>
+                          setLoadedImageIds((prev) => ({
+                            ...prev,
+                            [addon.id]: resolvedAddonSrc,
+                          }))
+                        }
+                        onError={() =>
+                          setBrokenImageIds((prev) => ({
+                            ...prev,
+                            [addon.id]: true,
+                          }))
+                        }
+                        className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
+                          loadedImageIds[addon.id] === resolvedAddonSrc
+                            ? disabled
+                              ? 'opacity-100 grayscale'
+                              : 'opacity-100'
+                            : 'opacity-0'
+                        }`}
+                      />
+                    </>
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-[#999994]">
+                      <Utensils className="h-5 w-5" />
+                    </div>
+                  );
+                })()}
 
                 {disabled && (
                   <span className="absolute inset-x-1 bottom-1 rounded-full bg-[#111111]/90 py-0.5 text-[9px] font-bold text-white">

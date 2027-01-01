@@ -37,4 +37,17 @@ contextBridge.exposeInMainWorld('graciasPOS', Object.freeze({
   storage: storageApi,
   storageRead: storageApi.read,
   storageWrite: storageApi.write,
+  cacheImage: (url) => {
+    if (typeof url !== 'string' || !url.trim()) {
+      return Promise.reject(new Error('Invalid image URL'));
+    }
+    return ipcRenderer.invoke('images:cache-url', url);
+  },
+  saveLocalImage: (payload) => {
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+      return Promise.reject(new Error('Invalid image payload'));
+    }
+    return ipcRenderer.invoke('images:save-local', payload);
+  },
+  listLocalImages: () => ipcRenderer.invoke('images:list-local'),
 }));
